@@ -53,6 +53,17 @@ if (isProduction && !turnstileSecret) {
 
 const trustProxyRaw = process.env.TRUST_PROXY ?? "1";
 
+// Header that carries the visitor's real IP, set by a proxy that replaces any
+// value the visitor sends. Every request to Render passes through Cloudflare,
+// which sets CF-Connecting-IP. Render's X-Forwarded-For can't be used for this:
+// the hop next to the app is one of several Render proxies, so req.ip is a
+// proxy address shared by every visitor. Leave it empty anywhere a visitor
+// could reach the server without going through such a proxy, or they could
+// choose their own IP.
+const clientIpHeader = (process.env.CLIENT_IP_HEADER ?? (process.env.RENDER ? "cf-connecting-ip" : ""))
+    .trim()
+    .toLowerCase();
+
 export const env = {
     port: Number(process.env.PORT) || 8787,
     jwtSecret,
@@ -66,4 +77,5 @@ export const env = {
     // Number of reverse proxies in front of the app (Render, Railway, etc. use 1).
     // Needed so rate limiting sees the real client IP instead of the proxy's.
     trustProxy: /^\d+$/.test(trustProxyRaw) ? Number(trustProxyRaw) : trustProxyRaw,
+    clientIpHeader,
 };

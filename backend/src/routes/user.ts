@@ -5,6 +5,7 @@ import { env } from "../env";
 import { prisma } from "../lib/prisma";
 import { HttpError, parseInput } from "../lib/errors";
 import { verifyCaptcha } from "../lib/captcha";
+import { clientIp } from "../lib/client-ip";
 import { googleAuthSchema, MAX_LIST_POSTS, signinSchema, signupSchema } from "../lib/validation";
 import { withPreview } from "../lib/html";
 import { AuthRequest, requireAuth, signToken, SUSPENDED_MESSAGE } from "../middleware";
@@ -38,7 +39,7 @@ async function findUserByEmail(email: string) {
 
 userRouter.post("/signup", signupLimiter, async (req: Request, res: Response) => {
     const { name, email, password, captchaToken } = parseInput(signupSchema, req.body);
-    await verifyCaptcha(captchaToken, req.ip, "signup");
+    await verifyCaptcha(captchaToken, clientIp(req), "signup");
 
     if (await findUserByEmail(email)) {
         throw new HttpError(409, "An account with this email already exists. Try signing in.");
@@ -55,7 +56,7 @@ userRouter.post("/signup", signupLimiter, async (req: Request, res: Response) =>
 userRouter.post("/signin", loginLimiter, async (req: Request, res: Response) => {
     const { email, password, captchaToken } = parseInput(signinSchema, req.body);
     // Before the account lookup, so the check costs the same for every email.
-    await verifyCaptcha(captchaToken, req.ip, "signin");
+    await verifyCaptcha(captchaToken, clientIp(req), "signin");
 
     const user = await findUserByEmail(email);
     const passwordMatches = await bcrypt.compare(password, user?.hashedPassword ?? DUMMY_HASH);

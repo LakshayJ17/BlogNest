@@ -77,6 +77,7 @@ function Article({ post }: { post: Post }) {
         <meta name="twitter:description" content={description} />
         <link rel="canonical" href={url} />
         {isDraft && <meta name="robots" content="noindex" />}
+        {/* "<" is escaped so a title like "</script>" can't end this tag early. */}
         <script type="application/ld+json">
           {JSON.stringify({
             "@context": "https://schema.org",
@@ -88,7 +89,7 @@ function Article({ post }: { post: Post }) {
             publisher: { "@type": "Organization", name: "BlogNest" },
             mainEntityOfPage: { "@type": "WebPage", "@id": url },
             keywords: post.labels,
-          })}
+          }).replace(/</g, "\\u003c")}
         </script>
       </Helmet>
 

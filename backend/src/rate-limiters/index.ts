@@ -1,10 +1,17 @@
 import { Request } from "express";
 import rateLimit, { ipKeyGenerator, Options } from "express-rate-limit";
 import { AuthRequest } from "../middleware";
+import { clientIp } from "../lib/client-ip";
+
+/** Key by the visitor's network (IPv6 is grouped by /56, so one home can't rotate addresses). */
+function ipKey(req: Request): string {
+    return ipKeyGenerator(clientIp(req));
+}
 
 const base: Partial<Options> = {
     standardHeaders: "draft-8",
     legacyHeaders: false,
+    keyGenerator: ipKey,
 };
 
 function message(text: string) {
@@ -13,7 +20,7 @@ function message(text: string) {
 
 /** Key by signed-in user when known (limiter placed after requireAuth), else by IP. */
 function userOrIp(req: Request): string {
-    return (req as AuthRequest).userId ?? ipKeyGenerator(req.ip ?? "");
+    return (req as AuthRequest).userId ?? ipKey(req);
 }
 
 /** Safety net for every API route. */

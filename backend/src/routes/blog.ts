@@ -1,6 +1,5 @@
 import { Router, Request, Response } from "express";
 import { createHash } from "crypto";
-import apicache from "apicache";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { HttpError, parseInput } from "../lib/errors";
@@ -21,32 +20,32 @@ import { aiLimiter, readLimiter, reportLimiter, summaryLimiter, writeLimiters } 
 
 export const blogRouter = Router();
 
-// Cache only the response body. Per-request headers must stay live: CORS
-// (the site is served from two origins), Vary, and rate-limit counters.
-// Otherwise the first visitor's origin is replayed to everyone for a minute.
-apicache.options({
-    headerBlacklist: [
-        "access-control-allow-origin",
-        "access-control-allow-credentials",
-        "vary",
-        "ratelimit",
-        "ratelimit-policy",
-    ],
-});
-
-const cacheOkResponses = [
-    // apicache lets any client skip the cache with these headers; don't.
-    (req: Request, _res: Response, next: () => void) => {
-        delete req.headers["x-apicache-bypass"];
-        delete req.headers["x-apicache-force-fetch"];
-        next();
-    },
-    apicache.middleware("1 minute", (_req: Request, res: Response) => res.statusCode === 200),
-];
+/*
+ * Feed pages are kept for a minute. Only the response body is cached, so
+ * per-request headers (CORS, rate-limit counters) stay live. The key is built
+ * from the validated query, so extra or reordered URL parameters can't create
+ * new entries, and the cache never holds more than FEED_CACHE_SIZE pages.
+ * Searches aren't cached: their text is endless and rarely repeats.
+ */
+const FEED_CACHE_TTL = 60 * 1000;
+const FEED_CACHE_SIZE = 200;
+const feedCache = new Map<string, { body: unknown; at: number }>();
+// Bumped on every change, so a page read before a change can't be stored after it.
+let feedGeneration = 0;
 
 /** Drop cached feed pages so new, edited, or removed posts show up right away. */
 export function invalidateFeed() {
-    apicache.clear(undefined);
+    feedGeneration++;
+    feedCache.clear();
+}
+
+function cacheFeedPage(key: string, body: unknown) {
+    feedCache.delete(key);
+    feedCache.set(key, { body, at: Date.now() });
+    if (feedCache.size > FEED_CACHE_SIZE) {
+        const oldest = feedCache.keys().next().value;
+        if (oldest !== undefined) feedCache.delete(oldest);
+    }
 }
 
 const publicAuthor = { select: { name: true, avatar: true, bio: true } } as const;
@@ -145,8 +144,15 @@ blogRouter.put("/publish", requireAuth("user"), writeLimiters, async (req: AuthR
 });
 
 // Public feed: paginated, searchable, filterable
-blogRouter.get("/bulk", readLimiter, cacheOkResponses, async (req: Request, res: Response) => {
+blogRouter.get("/bulk", readLimiter, async (req: Request, res: Response) => {
     const { q, label, sort, page, limit } = parseInput(listPostsQuerySchema, req.query);
+
+    const cacheKey = q ? null : `${label ?? ""}|${sort}|${page}|${limit}`;
+    const cached = cacheKey ? feedCache.get(cacheKey) : undefined;
+    if (cached && Date.now() - cached.at < FEED_CACHE_TTL) {
+        return res.json(cached.body);
+    }
+    const generation = feedGeneration;
 
     const where: Prisma.PostWhereInput = { ...publicPost };
     if (q) {
@@ -168,11 +174,13 @@ blogRouter.get("/bulk", readLimiter, cacheOkResponses, async (req: Request, res:
         select: listSelect,
     });
 
-    res.json({
+    const body = {
         posts: rows.slice(0, limit).map(withPreview),
         page,
         hasMore: rows.length > limit,
-    });
+    };
+    if (cacheKey && generation === feedGeneration) cacheFeedPage(cacheKey, body);
+    res.json(body);
 });
 
 blogRouter.get("/drafts", requireAuth("user"), async (req: AuthRequest, res: Response) => {
