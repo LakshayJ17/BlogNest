@@ -10,7 +10,7 @@ import { Footer } from "../components/Footer";
 import { BlogCard, StoryRow } from "../components/BlogCard";
 import { BlogSkeleton } from "../components/BlogSkeleton";
 import { buttonClasses, textLink } from "../components/ui/button";
-import { SITE_URL } from "../config";
+import { SHARE_IMAGE, SITE_URL } from "../config";
 
 const FACTS = [
   { label: "Reading", value: "No account needed" },
@@ -77,7 +77,12 @@ export default function Home() {
         />
         <meta property="og:type" content="website" />
         <meta property="og:title" content="BlogNest | A blogging platform for people with something to say" />
+        <meta
+          property="og:description"
+          content="Write in a clean editor, get an AI first draft when the page is blank, and publish to readers who can summarize any story in one click."
+        />
         <meta property="og:url" content={`${SITE_URL}/`} />
+        <meta property="og:image" content={SHARE_IMAGE} />
         <meta name="twitter:card" content="summary_large_image" />
         <link rel="canonical" href={`${SITE_URL}/`} />
       </Helmet>

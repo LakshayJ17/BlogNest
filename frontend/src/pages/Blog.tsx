@@ -5,9 +5,9 @@ import { FileX, MagicWand, PencilSimpleLine } from "@phosphor-icons/react";
 import { useBlog } from "../hooks";
 import { useLike } from "../hooks/useLike";
 import { useAuthStore } from "../store/auth";
-import { safeHtml } from "../lib/content";
+import { safeHtml, storyMeta } from "../lib/content";
 import { AI_LABEL, type Post } from "../lib/types";
-import { SITE_URL } from "../config";
+import { SHARE_IMAGE, SITE_URL } from "../config";
 import { PageShell } from "../components/PageShell";
 import { Avatar } from "../components/Avatar";
 import { AiTag } from "../components/Labels";
@@ -28,16 +28,22 @@ export const Blog = () => {
       {status === "loading" && <ArticleSkeleton />}
       {status === "error" && <ErrorState message={error} onRetry={retry} />}
       {status === "notFound" && (
-        <EmptyState
-          icon={FileX}
-          title="This story isn't here"
-          description="It may have been deleted, or the link is wrong."
-          action={
-            <Link to="/blogs" className={buttonClasses()}>
-              Browse stories
-            </Link>
-          }
-        />
+        <>
+          <Helmet>
+            <title>Story not found | BlogNest</title>
+            <meta name="robots" content="noindex" />
+          </Helmet>
+          <EmptyState
+            icon={FileX}
+            title="This story isn't here"
+            description="It may have been deleted, or the link is wrong."
+            action={
+              <Link to="/blogs" className={buttonClasses()}>
+                Browse stories
+              </Link>
+            }
+          />
+        </>
       )}
       {status === "ready" && post && <Article post={post} />}
     </PageShell>
@@ -53,14 +59,14 @@ function Article({ post }: { post: Post }) {
   const { liked, likes, toggleLike, disabled } = useLike(post.id, post._count.likes, { disabled: isDraft });
 
   const html = useMemo(() => safeHtml(post.content), [post.content]);
-  const description = useMemo(() => {
-    const text = new DOMParser().parseFromString(html, "text/html").body.textContent ?? "";
-    return text.replace(/\s+/g, " ").trim().slice(0, 160) || "Read this story on BlogNest.";
-  }, [html]);
+  const meta = useMemo(() => storyMeta(html), [html]);
+  const description = meta.description || "Read this story on BlogNest.";
+  const image = meta.image ?? SHARE_IMAGE;
   const url = `${SITE_URL}/blog/${post.id}`;
   const topics = post.labels.filter((l) => l !== AI_LABEL);
   const aiAssisted = post.labels.includes(AI_LABEL);
 
+  // Kept in step with storyPage() in server/seo.js, which sends these tags before the app loads.
   return (
     <>
       <Helmet>
@@ -71,10 +77,13 @@ function Article({ post }: { post: Post }) {
         <meta property="og:title" content={post.title} />
         <meta property="og:description" content={description} />
         <meta property="og:url" content={url} />
+        <meta property="og:image" content={image} />
+        <meta property="og:image:alt" content={post.title} />
         <meta property="article:published_time" content={post.date} />
-        <meta name="twitter:card" content="summary" />
-        <meta name="twitter:title" content={post.title} />
-        <meta name="twitter:description" content={description} />
+        {topics.map((topic) => (
+          <meta key={topic} property="article:tag" content={topic} />
+        ))}
+        <meta name="twitter:card" content="summary_large_image" />
         <link rel="canonical" href={url} />
         {isDraft && <meta name="robots" content="noindex" />}
         {/* "<" is escaped so a title like "</script>" can't end this tag early. */}
@@ -84,11 +93,14 @@ function Article({ post }: { post: Post }) {
             "@type": "BlogPosting",
             headline: post.title,
             description,
+            image: [image],
             datePublished: post.date,
             author: { "@type": "Person", name: post.author.name },
-            publisher: { "@type": "Organization", name: "BlogNest" },
+            publisher: { "@type": "Organization", name: "BlogNest", url: SITE_URL },
             mainEntityOfPage: { "@type": "WebPage", "@id": url },
-            keywords: post.labels,
+            url,
+            inLanguage: "en",
+            ...(topics.length ? { keywords: topics.join(", "), articleSection: topics[0] } : {}),
           }).replace(/</g, "\\u003c")}
         </script>
       </Helmet>

@@ -10,6 +10,10 @@ import App from "./App.tsx";
 
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID;
 
+// index.html (or api/render.js) ships default tags for crawlers and link previews.
+// Drop them so each page's own tags are the only ones once the app runs.
+document.querySelectorAll("[data-seo]").forEach((el) => el.remove());
+
 const app = (
   <HelmetProvider>
     <App />

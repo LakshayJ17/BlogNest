@@ -39,3 +39,23 @@ export function plainTextLength(html: string): number {
   const doc = new DOMParser().parseFromString(html, "text/html");
   return (doc.body.textContent ?? "").trim().length;
 }
+
+/** Shortens text to at most `max` characters, at a word break when there is one. Matches server/seo.js. */
+export function summarize(text: string, max = 160): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max - 3);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).replace(/[\s.,;:!?-]+$/, "")}...`;
+}
+
+/** Description and share image for a story's tags, the same way server/seo.js picks them. */
+export function storyMeta(html: string): { description: string; image: string | null } {
+  // A space after each block so "<p>One</p><p>Two</p>" reads "One Two", not "OneTwo".
+  const spaced = html.replace(/<\/(p|h[1-6]|li|blockquote|pre|figcaption)>|<br\s*\/?>/gi, "$& ");
+  const doc = new DOMParser().parseFromString(spaced, "text/html");
+  const text = (doc.body.textContent ?? "").replace(/\s+/g, " ").trim();
+  const image = Array.from(doc.images)
+    .map((img) => img.getAttribute("src") ?? "")
+    .find((src) => src.startsWith("https://"));
+  return { description: summarize(text), image: image ?? null };
+}

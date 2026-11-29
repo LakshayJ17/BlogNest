@@ -12,7 +12,7 @@ import { EmptyState, ErrorState } from "../components/EmptyState";
 import { TopicTab } from "../components/Labels";
 import { Spinner } from "../components/Spinner";
 import { buttonClasses } from "../components/ui/button";
-import { SITE_URL } from "../config";
+import { SHARE_IMAGE, SITE_URL } from "../config";
 import { cn } from "../lib/utils";
 
 type Sort = "latest" | "popular";
@@ -78,8 +78,15 @@ export const Blogs = () => {
           name="description"
           content="Read stories on BlogNest about technology, music, sports, space, entertainment, and hobbies, written by the community."
         />
+        <meta property="og:type" content="website" />
         <meta property="og:title" content="Explore stories | BlogNest" />
+        <meta
+          property="og:description"
+          content="Read stories on BlogNest about technology, music, sports, space, entertainment, and hobbies, written by the community."
+        />
         <meta property="og:url" content={`${SITE_URL}/blogs`} />
+        <meta property="og:image" content={SHARE_IMAGE} />
+        <meta name="twitter:card" content="summary_large_image" />
         <link rel="canonical" href={`${SITE_URL}/blogs`} />
       </Helmet>
 

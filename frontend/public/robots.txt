@@ -1,4 +1,10 @@
+# Search engines and AI assistants are welcome to read and cite BlogNest.
 User-agent: *
 Allow: /
+Disallow: /api/
+Disallow: /publish
+Disallow: /drafts
+Disallow: /profile
+Disallow: /admin-dashboard
 
 Sitemap: https://blognest.bylakshayjain.online/sitemap.xml

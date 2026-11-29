@@ -6,10 +6,49 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#ffffff" />
 
-  <title>BlogNest | Write, share and discover stories</title>
-  <meta name="description" content="BlogNest is a blogging platform with AI writing help and instant summaries. Write, publish, and discover stories from the community." />
-  <meta name="robots" content="index, follow" />
-
+  <title>BlogNest | A blogging platform for people with something to say</title>
+  <!-- Tags for crawlers and link previews. api/render.js swaps them per page; the app removes them on start and sets its own. -->
+  <!-- seo:start -->
+  <meta name="description" content="Write in a clean editor, get an AI first draft when the page is blank, and publish to readers who can summarize any story in one click." data-seo />
+  <meta property="og:type" content="website" data-seo />
+  <meta property="og:title" content="BlogNest | A blogging platform for people with something to say" data-seo />
+  <meta property="og:description" content="Write in a clean editor, get an AI first draft when the page is blank, and publish to readers who can summarize any story in one click." data-seo />
+  <meta property="og:image" content="https://blognest.bylakshayjain.online/og-image.png" data-seo />
+  <meta property="og:image:width" content="1200" data-seo />
+  <meta property="og:image:height" content="630" data-seo />
+  <meta property="og:image:alt" content="BlogNest: A blogging platform for people with something to say" data-seo />
+  <meta name="twitter:card" content="summary_large_image" data-seo />
+  <script type="application/ld+json" data-seo>
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "WebSite",
+          "@id": "https://blognest.bylakshayjain.online/#website",
+          "name": "BlogNest",
+          "url": "https://blognest.bylakshayjain.online/",
+          "description": "A blogging platform for people with something to say.",
+          "inLanguage": "en",
+          "publisher": { "@id": "https://blognest.bylakshayjain.online/#organization" }
+        },
+        {
+          "@type": "Organization",
+          "@id": "https://blognest.bylakshayjain.online/#organization",
+          "name": "BlogNest",
+          "url": "https://blognest.bylakshayjain.online/"
+        },
+        {
+          "@type": "WebApplication",
+          "name": "BlogNest",
+          "url": "https://blognest.bylakshayjain.online/",
+          "applicationCategory": "SocialNetworkingApplication",
+          "operatingSystem": "Web",
+          "description": "A blogging platform with a rich editor, AI first drafts from a title, and one-click AI summaries for readers."
+        }
+      ]
+    }
+  </script>
+  <!-- seo:end -->
   <meta property="og:site_name" content="BlogNest" />
 
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -17,7 +56,28 @@
 </head>
 
 <body>
-  <noscript>BlogNest needs JavaScript to run. Please enable it and reload the page.</noscript>
+  <!-- content:start -->
+  <noscript>
+    <main>
+      <h1>BlogNest: a blogging platform for people with something to say</h1>
+      <p>Write in a clean editor, get an AI first draft when the page is blank, and publish to readers who can summarize any story in one click.</p>
+      <h2>For writers</h2>
+      <ul>
+        <li>A rich editor with headings, lists, quotes, code, links and images.</li>
+        <li>An AI first draft from your title when you don't know where to start.</li>
+        <li>Drafts you can come back to, and topics that help readers find your story.</li>
+      </ul>
+      <h2>For readers</h2>
+      <ul>
+        <li>Stories about technology, music, sports, space, entertainment and hobbies.</li>
+        <li>Search, topic filters, and sorting by newest or most liked.</li>
+        <li>A short AI summary of any story in one click.</li>
+      </ul>
+      <p><a href="/blogs">Explore stories</a> or <a href="/signup">start writing</a>.</p>
+      <p>BlogNest needs JavaScript to run. Please enable it and reload the page.</p>
+    </main>
+  </noscript>
+  <!-- content:end -->
   <div id="root"></div>
   <script type="module" src="/src/main.tsx"></script>
 </body>
