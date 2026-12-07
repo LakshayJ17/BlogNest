@@ -74,7 +74,7 @@ export function toPlainText(html: string): string {
 }
 
 export function readingMinutes(plainText: string): number {
-    const words = plainText ? plainText.split(" ").length : 0;
+    const words = plainText === "" ? 0 : plainText.split(" ").length;
     return Math.max(1, Math.round(words / 225));
 }
 

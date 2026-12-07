@@ -1,14 +1,20 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
-import { MagnifyingGlass, NotePencil, Tray, X } from "@phosphor-icons/react";
-import { useBlogs, useDebounced } from "../hooks";
+import {
+  MagnifyingGlassIcon as MagnifyingGlass,
+  NotePencilIcon as NotePencil,
+  TrayIcon as Tray,
+  XIcon as X,
+} from "@phosphor-icons/react";
+import { useDebounced, useFeed } from "../hooks";
 import { useAuthStore } from "../store/auth";
 import { FILTER_LABELS } from "../lib/types";
 import { PageShell } from "../components/PageShell";
 import { BlogCard } from "../components/BlogCard";
 import { BlogListSkeleton } from "../components/BlogSkeleton";
-import { EmptyState, ErrorState } from "../components/EmptyState";
+import { EmptyState } from "../components/EmptyState";
+import { Loaded } from "../components/Loaded";
 import { TopicTab } from "../components/Labels";
 import { Spinner } from "../components/Spinner";
 import { buttonClasses } from "../components/ui/button";
@@ -25,36 +31,24 @@ export const Blogs = () => {
   const [query, setQuery] = useState(params.get("q") ?? "");
   const debouncedQuery = useDebounced(query.trim(), 400);
 
-  const { posts, status, error, hasMore, loadingMore, loadMore, removePost, retry } = useBlogs({
-    q: debouncedQuery,
-    label,
-    sort,
-  });
+  const { load, retry, loadMore, loadingMore, moreError, removePost } = useFeed({ q: debouncedQuery, label, sort });
 
-  // Keep the search text in the URL so results can be shared and survive reloads.
-  useEffect(() => {
-    setParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        if (debouncedQuery) next.set("q", debouncedQuery);
-        else next.delete("q");
-        return next;
-      },
-      { replace: true }
-    );
-  }, [debouncedQuery, setParams]);
-
-  const setParam = (key: string, value: string) => {
-    setParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        if (value) next.set(key, value);
-        else next.delete(key);
-        return next;
-      },
-      { replace: true }
-    );
-  };
+  /** Search, topic and sort live in the URL, so a filtered view can be shared and survives reloads. */
+  const setParam = useCallback(
+    (key: string, value: string) => {
+      setParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          if (value) next.set(key, value);
+          else next.delete(key);
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setParams],
+  );
+  useEffect(() => setParam("q", debouncedQuery), [debouncedQuery, setParam]);
 
   // Keep the selected topic visible in the scrolling tab row.
   const tabsRef = useRef<HTMLDivElement>(null);
@@ -112,7 +106,7 @@ export const Blogs = () => {
                 onClick={() => setParam("sort", value === "latest" ? "" : value)}
                 className={cn(
                   "focus-ring h-9 cursor-pointer rounded-md px-3 transition-colors",
-                  sort === value ? "bg-bone font-medium text-ink" : "text-muted hover:text-ink"
+                  sort === value ? "bg-bone font-medium text-ink" : "text-muted hover:text-ink",
                 )}
               >
                 {text}
@@ -168,58 +162,57 @@ export const Blogs = () => {
           ))}
         </div>
 
-        <section aria-label="Stories" aria-busy={status === "loading"} className="mt-2">
-          {status === "loading" && <BlogListSkeleton />}
-
-          {status === "error" && (
-            <div className="mt-8">
-              <ErrorState message={error} onRetry={retry} />
-            </div>
-          )}
-
-          {status === "ready" && posts.length === 0 && (
-            <EmptyState
-              className="mt-8 border-t-0"
-              icon={Tray}
-              title={hasFilters ? "Nothing matches that" : "No stories yet"}
-              description={hasFilters ? "Try another word or topic." : "Be the first to publish something here."}
-              action={
-                hasFilters ? (
-                  <button type="button" onClick={clearFilters} className={buttonClasses({ variant: "secondary" })}>
-                    Clear search and topic
-                  </button>
-                ) : (
-                  <Link to={user ? "/publish" : "/signup"} className={buttonClasses()}>
-                    <NotePencil size={16} aria-hidden="true" />
-                    Write a story
-                  </Link>
-                )
-              }
-            />
-          )}
-
-          {status === "ready" && posts.length > 0 && (
-            <>
-              <div className="divide-y divide-line border-b border-line">
-                {posts.map((post) => (
-                  <BlogCard key={post.id} post={post} onDeleted={removePost} />
-                ))}
-              </div>
-              {hasMore && (
-                <div className="mt-10 flex justify-center">
-                  <button
-                    type="button"
-                    onClick={loadMore}
-                    disabled={loadingMore}
-                    className={buttonClasses({ variant: "secondary" })}
-                  >
-                    {loadingMore && <Spinner />}
-                    {loadingMore ? "Loading" : "Load more stories"}
-                  </button>
-                </div>
-              )}
-            </>
-          )}
+        <section aria-label="Stories" aria-busy={load.state === "loading"} className="mt-2">
+          <Loaded load={load} onRetry={retry} loading={<BlogListSkeleton />}>
+            {({ posts, hasMore }) =>
+              posts.length === 0 ? (
+                <EmptyState
+                  className="mt-8 border-t-0"
+                  icon={Tray}
+                  title={hasFilters ? "Nothing matches that" : "No stories yet"}
+                  description={hasFilters ? "Try another word or topic." : "Be the first to publish something here."}
+                  action={
+                    hasFilters ? (
+                      <button type="button" onClick={clearFilters} className={buttonClasses({ variant: "secondary" })}>
+                        Clear search and topic
+                      </button>
+                    ) : (
+                      <Link to={user ? "/publish" : "/signup"} className={buttonClasses()}>
+                        <NotePencil size={16} aria-hidden="true" />
+                        Write a story
+                      </Link>
+                    )
+                  }
+                />
+              ) : (
+                <>
+                  <div className="divide-y divide-line border-b border-line">
+                    {posts.map((post) => (
+                      <BlogCard key={post.id} post={post} onDeleted={removePost} />
+                    ))}
+                  </div>
+                  {hasMore && (
+                    <div className="mt-10 flex flex-col items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => void loadMore()}
+                        disabled={loadingMore}
+                        className={buttonClasses({ variant: "secondary" })}
+                      >
+                        {loadingMore && <Spinner />}
+                        {loadingMore ? "Loading" : "Load more stories"}
+                      </button>
+                      {moreError && (
+                        <p role="alert" className="text-sm text-tag-red">
+                          {moreError}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </>
+              )
+            }
+          </Loaded>
         </section>
       </PageShell>
     </>

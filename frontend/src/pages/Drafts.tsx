@@ -1,15 +1,19 @@
 import { Link } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
-import { Notebook, NotePencil } from "@phosphor-icons/react";
-import { useDrafts } from "../hooks";
+import { NotebookIcon as Notebook, NotePencilIcon as NotePencil } from "@phosphor-icons/react";
+import { useApi } from "../hooks";
+import type { PostPreview } from "../lib/types";
 import { PageShell } from "../components/PageShell";
 import { BlogCard } from "../components/BlogCard";
 import { BlogListSkeleton } from "../components/BlogSkeleton";
-import { EmptyState, ErrorState } from "../components/EmptyState";
+import { EmptyState } from "../components/EmptyState";
+import { Loaded } from "../components/Loaded";
 import { buttonClasses } from "../components/ui/button";
 
 export const Drafts = () => {
-  const { drafts, status, error, removeDraft, retry } = useDrafts();
+  const { load, retry, update } = useApi<{ drafts: PostPreview[] }>("/blog/drafts");
+  const removeDraft = (id: string) => update(({ drafts }) => ({ drafts: drafts.filter((d) => d.id !== id) }));
+  const count = load.state === "ready" ? load.data.drafts.length : 0;
 
   return (
     <PageShell>
@@ -23,10 +27,8 @@ export const Drafts = () => {
           <p className="kicker">Only you can see these</p>
           <h1 className="mt-3 font-serif text-[2.75rem] font-medium leading-[1.05] tracking-[-0.025em] text-ink">
             Drafts
-            {status === "ready" && drafts.length > 0 && (
-              <span className="ml-3 align-middle font-mono text-base font-normal tracking-normal text-faint">
-                {drafts.length}
-              </span>
+            {count > 0 && (
+              <span className="ml-3 align-middle font-mono text-base font-normal tracking-normal text-faint">{count}</span>
             )}
           </h1>
         </div>
@@ -36,33 +38,30 @@ export const Drafts = () => {
         </Link>
       </header>
 
-      <section aria-label="Drafts" aria-busy={status === "loading"}>
-        {status === "loading" && <BlogListSkeleton count={3} />}
-        {status === "error" && (
-          <div className="mt-8">
-            <ErrorState message={error} onRetry={retry} />
-          </div>
-        )}
-        {status === "ready" && drafts.length === 0 && (
-          <EmptyState
-            className="border-t-0"
-            icon={Notebook}
-            title="No drafts yet"
-            description="Start a story and save it as a draft. It waits here until you publish it."
-            action={
-              <Link to="/publish" className={buttonClasses()}>
-                Start a story
-              </Link>
-            }
-          />
-        )}
-        {status === "ready" && drafts.length > 0 && (
-          <div className="divide-y divide-line border-b border-line">
-            {drafts.map((draft) => (
-              <BlogCard key={draft.id} post={draft} onDeleted={removeDraft} />
-            ))}
-          </div>
-        )}
+      <section aria-label="Drafts" aria-busy={load.state === "loading"}>
+        <Loaded load={load} onRetry={retry} loading={<BlogListSkeleton count={3} />}>
+          {({ drafts }) =>
+            drafts.length === 0 ? (
+              <EmptyState
+                className="border-t-0"
+                icon={Notebook}
+                title="No drafts yet"
+                description="Start a story and save it as a draft. It waits here until you publish it."
+                action={
+                  <Link to="/publish" className={buttonClasses()}>
+                    Start a story
+                  </Link>
+                }
+              />
+            ) : (
+              <div className="divide-y divide-line border-b border-line">
+                {drafts.map((draft) => (
+                  <BlogCard key={draft.id} post={draft} onDeleted={removeDraft} />
+                ))}
+              </div>
+            )
+          }
+        </Loaded>
       </section>
     </PageShell>
   );

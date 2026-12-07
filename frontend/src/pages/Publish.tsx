@@ -2,10 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import { toast } from "react-toastify";
-import { FileX, MagicWand, PaperPlaneTilt, Sparkle } from "@phosphor-icons/react";
+import {
+  FileXIcon as FileX,
+  MagicWandIcon as MagicWand,
+  PaperPlaneTiltIcon as PaperPlaneTilt,
+  SparkleIcon as Sparkle,
+} from "@phosphor-icons/react";
 import { api, getErrorMessage, isStatus } from "../lib/api";
-import { plainTextLength, tidyPunctuation } from "../lib/content";
-import { AI_LABEL, LABELS, type Post } from "../lib/types";
+import { plainTextLength } from "../lib/content";
+import { AI_LABEL, LABELS, type Post, type PostStatus } from "../lib/types";
 import { useAuthStore } from "../store/auth";
 import { PageShell } from "../components/PageShell";
 import { LabelToggle } from "../components/Labels";
@@ -16,8 +21,25 @@ import { StoryEditor } from "../components/StoryEditor";
 import { buttonClasses } from "../components/ui/button";
 
 const MAX_TITLE = 150;
-type Busy = null | "draft" | "publish" | "ai";
-type Mode = "new" | "draft" | "published";
+
+interface StoryFields {
+  title: string;
+  content: string;
+  labels: string[];
+  aiGenerated: boolean;
+}
+const BLANK: StoryFields = {
+  title: "",
+  content: "",
+  labels: [],
+  aiGenerated: false,
+};
+
+/** "new" until the first save; then the saved status, which decides the buttons. */
+type Mode = "new" | PostStatus;
+type EditorLoad =
+  { state: "loading" } | { state: "ready"; mode: Mode } | { state: "notFound" } | { state: "error"; message: string };
+type Busy = null | PostStatus | "ai";
 
 export const Publish = () => {
   const { id } = useParams();
@@ -25,63 +47,59 @@ export const Publish = () => {
   const user = useAuthStore((s) => s.user);
   const fetchUserData = useAuthStore((s) => s.fetchUserData);
 
-  const [mode, setMode] = useState<Mode>(id ? "draft" : "new");
-  const [loadState, setLoadState] = useState<"loading" | "ready" | "notFound" | "error">(id ? "loading" : "ready");
-  const [loadError, setLoadError] = useState("");
-  const [title, setTitle] = useState("");
-  const [content, setContent] = useState("");
-  const [labels, setLabels] = useState<string[]>([]);
-  const [aiGenerated, setAiGenerated] = useState(false);
+  const [load, setLoad] = useState<EditorLoad>({ state: "loading" });
+  const [story, setStory] = useState(BLANK);
   const [busy, setBusy] = useState<Busy>(null);
   const [dirty, setDirty] = useState(false);
   const [confirmAI, setConfirmAI] = useState(false);
   const loadedId = useRef<string | null>(null);
 
-  const markSaved = () => setDirty(false);
-
   // Load an existing draft or story for editing.
   useEffect(() => {
-    if (!id) {
-      setMode("new");
-      setTitle("");
-      setContent("");
-      setLabels([]);
-      setAiGenerated(false);
-      setLoadState("ready");
-      markSaved();
+    if (id === undefined) {
       loadedId.current = null;
+      setStory(BLANK);
+      setDirty(false);
+      setLoad({ state: "ready", mode: "new" });
       return;
     }
     // After saving a new draft we navigate to its URL; the editor already has its content.
     if (loadedId.current === id) return;
 
     const controller = new AbortController();
-    setLoadState("loading");
+    setLoad({ state: "loading" });
     api
-      .get<{ post: Post }>(`/blog/${encodeURIComponent(id)}`, { signal: controller.signal })
-      .then(({ data }) => {
-        const post = data.post;
-        if (post.authorId !== user?.id) {
-          setLoadState("notFound");
-          return;
-        }
-        loadedId.current = post.id;
-        setMode(post.status === "published" ? "published" : "draft");
-        setTitle(post.title);
-        setContent(post.content);
-        setLabels(post.labels.filter((l) => l !== AI_LABEL));
-        setAiGenerated(post.labels.includes(AI_LABEL));
-        markSaved();
-        setLoadState("ready");
+      .get<{ post: Post }>(`/blog/${encodeURIComponent(id)}`, {
+        signal: controller.signal,
       })
-      .catch((err) => {
-        if (controller.signal.aborted) return;
-        if (isStatus(err, 404)) setLoadState("notFound");
-        else {
-          setLoadError(getErrorMessage(err, "Couldn't load this story."));
-          setLoadState("error");
-        }
-      });
+      .then(
+        ({ data: { post } }) => {
+          if (post.authorId !== user?.id) {
+            setLoad({ state: "notFound" });
+            return;
+          }
+          loadedId.current = post.id;
+          setStory({
+            title: post.title,
+            content: post.content,
+            labels: post.labels.filter((l) => l !== AI_LABEL),
+            aiGenerated: post.labels.includes(AI_LABEL),
+          });
+          setDirty(false);
+          setLoad({ state: "ready", mode: post.status });
+        },
+        (err: unknown) => {
+          if (controller.signal.aborted) return;
+          setLoad(
+            isStatus(err, 404)
+              ? { state: "notFound" }
+              : {
+                  state: "error",
+                  message: getErrorMessage(err, "Couldn't load this story."),
+                },
+          );
+        },
+      );
     return () => controller.abort();
   }, [id, user?.id]);
 
@@ -93,53 +111,45 @@ export const Publish = () => {
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
 
-  const labelsToSend = aiGenerated ? [...labels, AI_LABEL] : labels;
-
-  const validate = () => {
-    if (!title.trim()) {
-      toast.warn("Add a title first.");
-      return false;
-    }
-    if (plainTextLength(content) === 0 && !/<img\s/i.test(content)) {
-      toast.warn("Write something in your story first.");
-      return false;
-    }
-    return true;
+  const edit = (change: Partial<StoryFields>) => {
+    setStory((current) => ({ ...current, ...change }));
+    setDirty(true);
   };
 
-  const save = async (target: "draft" | "publish") => {
-    if (busy || !validate()) return;
-    setBusy(target);
-    const body = { title: title.trim(), content, labels: labelsToSend };
+  const mode: Mode = load.state === "ready" ? load.mode : "draft";
+  const title = story.title.trim();
 
+  /** The reason the story can't be saved yet, if any. */
+  const missing = () => {
+    if (!title) return "Add a title first.";
+    if (plainTextLength(story.content) === 0 && !/<img\s/i.test(story.content)) return "Write something in your story first.";
+    return null;
+  };
+
+  const save = async (status: PostStatus) => {
+    const problem = missing();
+    if (problem !== null) toast.warn(problem);
+    if (busy !== null || problem !== null) return;
+    setBusy(status);
+    const labels = story.aiGenerated ? [...story.labels, AI_LABEL] : story.labels;
+    const body = { title, content: story.content, labels, status };
     try {
-      if (mode === "published") {
-        await api.put("/blog/publish", { ...body, id });
-        markSaved();
-        toast.success("Story updated");
-        navigate(`/blog/${id}`);
-      } else if (mode === "draft") {
-        await api.patch(`/blog/${id}`, { ...body, status: target === "publish" ? "published" : "draft" });
-        markSaved();
-        if (target === "publish") {
-          toast.success("Your story is live");
-          navigate(`/blog/${id}`);
-        } else {
-          toast.success("Draft saved");
-        }
+      if (id === undefined) {
+        const { data } = await api.post<{ id: string }>("/blog", body);
+        loadedId.current = data.id;
+        setLoad({ state: "ready", mode: status });
+        void navigate(status === "published" ? `/blog/${data.id}` : `/publish/${data.id}`, { replace: status === "draft" });
       } else {
-        const { data } = await api.post<{ id: string }>(`/blog/${target === "publish" ? "publish" : "draft"}`, body);
-        markSaved();
-        if (target === "publish") {
-          toast.success("Your story is live");
-          navigate(`/blog/${data.id}`);
-        } else {
-          toast.success("Draft saved");
-          loadedId.current = data.id;
-          setMode("draft");
-          navigate(`/publish/${data.id}`, { replace: true });
-        }
+        await api.put(`/blog/${id}`, body);
+        if (status === "published") void navigate(`/blog/${id}`);
       }
+      setDirty(false);
+      toast.success(
+        {
+          draft: "Draft saved",
+          published: mode === "published" ? "Story updated" : "Your story is live",
+        }[status],
+      );
       void fetchUserData();
     } catch (err) {
       toast.error(getErrorMessage(err, "Couldn't save your story."));
@@ -152,10 +162,10 @@ export const Publish = () => {
     setConfirmAI(false);
     setBusy("ai");
     try {
-      const { data } = await api.post<{ content: string }>("/blog/ai-post", { title: title.trim() });
-      setContent(tidyPunctuation(data.content));
-      setAiGenerated(true);
-      setDirty(true);
+      const { data } = await api.post<{ content: string }>("/blog/ai-post", {
+        title,
+      });
+      edit({ content: data.content, aiGenerated: true });
       toast.success("Draft written. Make it your own before publishing.");
     } catch (err) {
       toast.error(getErrorMessage(err, "Couldn't generate a draft."));
@@ -165,62 +175,38 @@ export const Publish = () => {
   };
 
   const requestAI = () => {
-    if (title.trim().length < 3) {
-      toast.warn("Write a title first. The AI uses it as the topic.");
-      return;
-    }
-    if (plainTextLength(content) > 0) setConfirmAI(true);
+    if (title.length < 3) toast.warn("Write a title first. The AI uses it as the topic.");
+    else if (plainTextLength(story.content) > 0) setConfirmAI(true);
     else void generate();
   };
 
-  const toggleLabel = (label: string) => {
-    setLabels((current) => (current.includes(label) ? current.filter((l) => l !== label) : [...current, label]));
-    setDirty(true);
-  };
-
-  if (loadState === "notFound" || loadState === "error") {
+  if (load.state === "error") {
     return (
       <PageShell>
-        {loadState === "error" ? (
-          <ErrorState message={loadError} />
-        ) : (
-          <EmptyState
-            icon={FileX}
-            title="Story not found"
-            description="It may have been deleted, or it belongs to someone else."
-            action={
-              <Link to="/publish" className={buttonClasses()}>
-                Start a new story
-              </Link>
-            }
-          />
-        )}
+        <ErrorState message={load.message} />
+      </PageShell>
+    );
+  }
+  if (load.state === "notFound") {
+    return (
+      <PageShell>
+        <EmptyState
+          icon={FileX}
+          title="Story not found"
+          description="It may have been deleted, or it belongs to someone else."
+          action={
+            <Link to="/publish" className={buttonClasses()}>
+              Start a new story
+            </Link>
+          }
+        />
       </PageShell>
     );
   }
 
-  const locked = busy !== null || loadState === "loading";
+  const locked = busy !== null || load.state === "loading";
 
-  const actions = (
-    <div className="flex items-center gap-2">
-      {dirty && <span className="mr-1 hidden font-mono text-xs text-muted sm:inline">Unsaved</span>}
-      {mode !== "published" && (
-        <button
-          type="button"
-          onClick={() => save("draft")}
-          disabled={locked}
-          className={buttonClasses({ variant: "secondary", size: "sm" })}
-        >
-          {busy === "draft" && <Spinner />}
-          Save draft
-        </button>
-      )}
-      <button type="button" onClick={() => save("publish")} disabled={locked} className={buttonClasses({ size: "sm" })}>
-        {busy === "publish" ? <Spinner /> : <PaperPlaneTilt size={15} aria-hidden="true" />}
-        {mode === "published" ? "Update" : "Publish"}
-      </button>
-    </div>
-  );
+  const actions = <EditorActions mode={mode} dirty={dirty} busy={busy} locked={locked} onSave={(status) => void save(status)} />;
 
   return (
     <PageShell actions={actions} className="max-w-[46rem]">
@@ -237,25 +223,22 @@ export const Publish = () => {
       <textarea
         id="story-title"
         rows={1}
-        value={title}
+        value={story.title}
         maxLength={MAX_TITLE}
         disabled={locked}
-        onChange={(e) => {
-          setTitle(e.target.value.replace(/\n/g, " "));
-          setDirty(true);
-        }}
+        onChange={(e) => edit({ title: e.target.value.replace(/\n/g, " ") })}
         onInput={(e) => {
           const el = e.currentTarget;
           el.style.height = "auto";
           el.style.height = `${el.scrollHeight}px`;
         }}
         placeholder="Title"
-        autoFocus={!id}
+        autoFocus={id === undefined}
         className="block w-full resize-none overflow-hidden border-0 bg-transparent p-0 font-serif text-[2.5rem] font-medium leading-[1.1] tracking-[-0.025em] text-ink placeholder:text-line-strong focus:outline-none focus:ring-0 disabled:opacity-60 sm:text-5xl"
       />
-      {title.length > MAX_TITLE - 30 && (
+      {story.title.length > MAX_TITLE - 30 && (
         <p className="mt-1 text-right font-mono text-xs text-muted">
-          {title.length}/{MAX_TITLE}
+          {story.title.length}/{MAX_TITLE}
         </p>
       )}
 
@@ -268,7 +251,11 @@ export const Publish = () => {
           type="button"
           onClick={requestAI}
           disabled={locked}
-          className={buttonClasses({ variant: "secondary", size: "sm", className: "shrink-0" })}
+          className={buttonClasses({
+            variant: "secondary",
+            size: "sm",
+            className: "shrink-0",
+          })}
         >
           {busy === "ai" ? <Spinner /> : <MagicWand size={16} aria-hidden="true" />}
           {busy === "ai" ? "Writing..." : "Draft with AI"}
@@ -282,12 +269,12 @@ export const Publish = () => {
             <LabelToggle
               key={label}
               label={label}
-              selected={labels.includes(label)}
-              onToggle={() => toggleLabel(label)}
+              selected={story.labels.includes(label)}
+              onToggle={() => edit({ labels: toggled(story.labels, label) })}
               disabled={locked}
             />
           ))}
-          {aiGenerated && (
+          {story.aiGenerated && (
             <span
               className="inline-flex h-9 items-center gap-1.5 rounded-md bg-accent-soft px-3 text-sm text-accent"
               title="Added because this story was drafted with AI"
@@ -300,15 +287,8 @@ export const Publish = () => {
       </fieldset>
 
       <div className="mt-8">
-        {loadState === "ready" ? (
-          <StoryEditor
-            value={content}
-            disabled={busy !== null}
-            onChange={(html) => {
-              setContent(html);
-              setDirty(true);
-            }}
-          />
+        {load.state === "ready" ? (
+          <StoryEditor value={story.content} disabled={busy !== null} onChange={(content) => edit({ content })} />
         ) : (
           <div className="flex min-h-[520px] items-center justify-center rounded-lg border border-line bg-surface text-muted">
             <Spinner size="big" />
@@ -331,3 +311,43 @@ export const Publish = () => {
     </PageShell>
   );
 };
+
+/** The list with `item` added, or removed if it was there. */
+function toggled(list: string[], item: string) {
+  return list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
+}
+
+function EditorActions({
+  mode,
+  dirty,
+  busy,
+  locked,
+  onSave,
+}: {
+  mode: Mode;
+  dirty: boolean;
+  busy: Busy;
+  locked: boolean;
+  onSave: (status: PostStatus) => void;
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      {dirty && <span className="mr-1 hidden font-mono text-xs text-muted sm:inline">Unsaved</span>}
+      {mode !== "published" && (
+        <button
+          type="button"
+          onClick={() => onSave("draft")}
+          disabled={locked}
+          className={buttonClasses({ variant: "secondary", size: "sm" })}
+        >
+          {busy === "draft" && <Spinner />}
+          Save draft
+        </button>
+      )}
+      <button type="button" onClick={() => onSave("published")} disabled={locked} className={buttonClasses({ size: "sm" })}>
+        {busy === "published" ? <Spinner /> : <PaperPlaneTilt size={15} aria-hidden="true" />}
+        {mode === "published" ? "Update" : "Publish"}
+      </button>
+    </div>
+  );
+}

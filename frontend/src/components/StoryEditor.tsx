@@ -15,25 +15,25 @@ import TextAlign from "@tiptap/extension-text-align";
 import { Placeholder } from "@tiptap/extensions";
 import { TextSelection } from "@tiptap/pm/state";
 import {
-  ArrowUUpLeft,
-  ArrowUUpRight,
-  CodeBlock,
-  ImageSquare,
-  LinkSimple,
-  ListBullets,
-  ListNumbers,
-  Quotes,
-  TextB,
-  TextHThree,
-  TextHTwo,
-  TextItalic,
-  TextStrikethrough,
-  TextUnderline,
+  ArrowUUpLeftIcon as ArrowUUpLeft,
+  ArrowUUpRightIcon as ArrowUUpRight,
+  CodeBlockIcon as CodeBlock,
+  ImageSquareIcon as ImageSquare,
+  LinkSimpleIcon as LinkSimple,
+  ListBulletsIcon as ListBullets,
+  ListNumbersIcon as ListNumbers,
+  QuotesIcon as Quotes,
+  TextBIcon as TextB,
+  TextHThreeIcon as TextHThree,
+  TextHTwoIcon as TextHTwo,
+  TextItalicIcon as TextItalic,
+  TextStrikethroughIcon as TextStrikethrough,
+  TextUnderlineIcon as TextUnderline,
 } from "@phosphor-icons/react";
 import { buttonClasses } from "./ui/button";
-import { cn } from "../lib/utils";
+import { cn, moveFocus } from "../lib/utils";
 
-const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent);
 const MOD = isMac ? "Cmd" : "Ctrl";
 
 interface StoryEditorProps {
@@ -101,20 +101,20 @@ export function StoryEditor({ value, onChange, disabled = false }: StoryEditorPr
 
   // Content replaced from outside: a loaded draft, an AI draft, or a fresh story.
   useEffect(() => {
-    if (!editor || value === lastHtml.current) return;
+    if (value === lastHtml.current) return;
     lastHtml.current = value;
     editor.commands.setContent(value, { emitUpdate: false });
   }, [editor, value]);
 
   useEffect(() => {
-    editor?.setEditable(!disabled, false);
+    editor.setEditable(!disabled, false);
   }, [editor, disabled]);
 
   return (
     <div className={cn("story-editor rounded-lg border border-line bg-surface", disabled && "opacity-70")}>
-      {editor && <Toolbar editor={editor} disabled={disabled} prompt={prompt} setPrompt={setPrompt} />}
+      <Toolbar editor={editor} disabled={disabled} prompt={prompt} setPrompt={setPrompt} />
       <EditorContent editor={editor} />
-      {editor && <EditorFooter editor={editor} />}
+      <EditorFooter editor={editor} />
     </div>
   );
 }
@@ -156,20 +156,8 @@ function Toolbar({
   };
 
   // Arrow keys move between toolbar buttons, as expected in a toolbar.
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-    const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
-    const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    if (index === -1) return;
-    event.preventDefault();
-    const next =
-      event.key === "Home"
-        ? 0
-        : event.key === "End"
-          ? buttons.length - 1
-          : (index + (event.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length;
-    buttons[next]?.focus();
-  };
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) =>
+    moveFocus(event, "button:not(:disabled)", "ArrowLeft", "ArrowRight");
 
   const off = disabled;
 
@@ -194,7 +182,13 @@ function Toolbar({
         <ToolButton label="Italic" shortcut="I" active={state.italic} disabled={off} onClick={run((c) => c.toggleItalic())}>
           <TextItalic size={18} />
         </ToolButton>
-        <ToolButton label="Underline" shortcut="U" active={state.underline} disabled={off} onClick={run((c) => c.toggleUnderline())}>
+        <ToolButton
+          label="Underline"
+          shortcut="U"
+          active={state.underline}
+          disabled={off}
+          onClick={run((c) => c.toggleUnderline())}
+        >
           <TextUnderline size={18} />
         </ToolButton>
         <ToolButton label="Strikethrough" active={state.strike} disabled={off} onClick={run((c) => c.toggleStrike())}>
@@ -275,7 +269,7 @@ function ToolButton({
       className={cn(
         "focus-ring inline-flex size-9 cursor-pointer items-center justify-center rounded-md text-ink-soft transition-colors",
         "hover:bg-bone hover:text-ink disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent",
-        active && "bg-accent-soft text-accent hover:bg-accent-soft hover:text-accent-strong"
+        active === true && "bg-accent-soft text-accent hover:bg-accent-soft hover:text-accent-strong",
       )}
     >
       <span aria-hidden="true" className="contents">
@@ -385,7 +379,10 @@ function ImagePrompt({ editor, onDone }: { editor: Editor; onDone: () => void })
       setError("Enter the image's web address, starting with https://");
       return;
     }
-    editor.chain().setImage({ src: url, alt: alt.trim() || undefined }).run();
+    editor
+      .chain()
+      .setImage({ src: url, alt: alt.trim() || undefined })
+      .run();
     // The new image is left selected, so typing would replace it. Move the
     // cursor to the line below instead (there is always one: TrailingNode).
     const { state } = editor;
@@ -479,9 +476,7 @@ function EditorFooter({ editor }: { editor: Editor }) {
 
   return (
     <div className="flex items-center justify-between gap-4 border-t border-line px-5 py-2.5 font-mono text-[11px] text-muted sm:px-10">
-      <span className="hidden sm:inline">
-        Shortcuts: ## heading, &gt; quote, - list, {MOD}+K link
-      </span>
+      <span className="hidden sm:inline">Shortcuts: ## heading, &gt; quote, - list, {MOD}+K link</span>
       <span className="ml-auto tabular-nums">
         {words === 1 ? "1 word" : `${words.toLocaleString()} words`}
         {words > 0 && `, ${minutes} min read`}

@@ -1,5 +1,5 @@
 import { env } from "./env";
-import express, { NextFunction, Request, Response } from "express";
+import express, { type NextFunction, type Request, type Response } from "express";
 import cors from "cors";
 import helmet from "helmet";
 import { Prisma } from "@prisma/client";
@@ -7,11 +7,11 @@ import { userRouter } from "./routes/user";
 import { blogRouter } from "./routes/blog";
 import { adminRouter } from "./routes/admin";
 import { HttpError } from "./lib/errors";
-import { AIError } from "./lib/ai";
-import { apiLimiter } from "./rate-limiters";
-
+import { limits } from "./rate-limiters";
 const app = express();
 
+// Render runs the app behind a proxy (TRUST_PROXY). On Render the visitor's real
+// IP comes from Cloudflare's header instead (see lib/client-ip.ts).
 app.set("trust proxy", env.trustProxy);
 app.use(helmet());
 app.use(
@@ -28,7 +28,7 @@ app.get("/health", (_req, res) => {
     res.status(200).send("OK");
 });
 
-app.use("/api", apiLimiter);
+app.use("/api", limits.api);
 app.use("/api/v1/user", userRouter);
 app.use("/api/v1/blog", blogRouter);
 app.use("/api/v1/admin", adminRouter);
@@ -37,30 +37,27 @@ app.use((_req, res) => {
     res.status(404).json({ error: "Not found" });
 });
 
-// Express 5 forwards rejected promises here. Respond with JSON and never leak
-// stack traces or database details.
-app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
-    if (res.headersSent) return next(err);
-
-    if (err instanceof HttpError || err instanceof AIError) {
-        return res.status(err.status).json({ error: err.message });
-    }
-
-    const bodyError = err as { type?: string; status?: number };
-    if (bodyError?.type === "entity.too.large") {
-        return res.status(413).json({ error: "That's too much content to save at once." });
-    }
-    if (bodyError?.type === "entity.parse.failed") {
-        return res.status(400).json({ error: "Invalid request body." });
-    }
-
-    if (err instanceof Prisma.PrismaClientKnownRequestError) {
-        if (err.code === "P2025") return res.status(404).json({ error: "Not found." });
-        if (err.code === "P2002") return res.status(409).json({ error: "That already exists." });
-    }
-
+/** The JSON reply for an error. Never leaks stack traces or database details. */
+function errorReply(err: unknown): { status: number; error: string; code?: string } {
+    if (err instanceof HttpError) return { status: err.status, error: err.message, code: err.code };
+    // Body parser errors carry a type.
+    const type = (err as { type?: unknown } | null)?.type;
+    if (type === "entity.too.large") return { status: 413, error: "That's too much content to save at once." };
+    if (type === "entity.parse.failed") return { status: 400, error: "Invalid request body." };
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2025") return { status: 404, error: "Not found." };
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return { status: 409, error: "That already exists." };
     console.error(err);
-    res.status(500).json({ error: "Something went wrong. Please try again." });
+    return { status: 500, error: "Something went wrong. Please try again." };
+}
+
+// Express 5 forwards rejected promises here.
+app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) {
+        next(err);
+        return;
+    }
+    const { status, ...body } = errorReply(err);
+    res.status(status).json(body);
 });
 
 app.listen(env.port, () => {

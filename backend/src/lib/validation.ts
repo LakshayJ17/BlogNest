@@ -1,111 +1,76 @@
 import { z } from "zod";
 
-export const POST_LABELS = [
-    "Technology",
-    "Music",
-    "Sports",
-    "Space",
-    "Entertainment",
-    "Hobby",
-    "AI Generated",
-] as const;
+export const POST_LABELS = ["Technology", "Music", "Sports", "Space", "Entertainment", "Hobby", "AI Generated"] as const;
+export const AI_LABEL = "AI Generated";
 
 export const MAX_TITLE_LENGTH = 150;
-// Measured on the cleaned HTML too (cleaning can grow text: "&" becomes "&amp;").
-// About 20,000 words of formatted text.
+// Checked on the cleaned HTML too (cleaning can grow text: "&" becomes "&amp;"). About 20,000 words.
 export const MAX_CONTENT_LENGTH = 150_000;
 // Most posts returned by one list call (drafts, profile).
 export const MAX_LIST_POSTS = 100;
 
 /** A string field with a clear message when it is missing or not text. */
-const requiredString = (label: string) =>
+const text = (label: string) =>
     z.string({ error: (issue) => (issue.input === undefined ? `${label} is required` : `${label} must be text`) });
 
-const email = requiredString("Email")
-    .trim()
-    .toLowerCase()
-    .max(254, "Email is too long")
-    .email("Enter a valid email address");
-
-const newPassword = requiredString("Password")
-    .min(8, "Password must be at least 8 characters")
-    .max(128, "Password must be at most 128 characters")
-    .regex(/[a-z]/, "Password needs a lowercase letter")
-    .regex(/[A-Z]/, "Password needs an uppercase letter")
-    .regex(/\d/, "Password needs a number")
-    .regex(/[^A-Za-z0-9]/, "Password needs a special character");
-
-// Cloudflare Turnstile token from the signup and sign-in forms (at most 2048 characters).
+const email = text("Email").trim().toLowerCase().max(254, "Email is too long").pipe(z.email("Enter a valid email address"));
 const captchaToken = z.string().max(2048, "Invalid security check").optional();
 
 export const signupSchema = z.object({
     name: z.string().trim().max(60, "Name must be at most 60 characters").optional(),
     email,
-    password: newPassword,
+    password: text("Password")
+        .min(8, "Password must be at least 8 characters")
+        .max(128, "Password must be at most 128 characters")
+        .regex(/[a-z]/, "Password needs a lowercase letter")
+        .regex(/[A-Z]/, "Password needs an uppercase letter")
+        .regex(/\d/, "Password needs a number")
+        .regex(/[^A-Za-z0-9]/, "Password needs a special character"),
     captchaToken,
 });
 
-// Sign-in must not apply the new-password rules, or older accounts with
-// shorter passwords would be locked out.
+// Sign-in skips the new-password rules, so older accounts aren't locked out.
 export const signinSchema = z.object({
     email,
-    password: requiredString("Password").min(1, "Password is required").max(128, "Incorrect email or password"),
+    password: text("Password").min(1, "Password is required").max(128, "Incorrect email or password"),
     captchaToken,
 });
 
-export const googleAuthSchema = z.object({
-    credential: requiredString("Google credential").min(1, "Missing Google credential").max(4096),
-});
+export const googleAuthSchema = z.object({ credential: text("Google credential").min(1).max(4096) });
 
-const title = requiredString("Title")
-    .trim()
-    .min(1, "Title is required")
-    .max(MAX_TITLE_LENGTH, `Title must be at most ${MAX_TITLE_LENGTH} characters`);
+const title = text("Title").trim().min(1, "Title is required").max(MAX_TITLE_LENGTH, `Title must be at most ${MAX_TITLE_LENGTH} characters`);
 
-const content = requiredString("Content")
-    .min(1, "Content is required")
-    .max(MAX_CONTENT_LENGTH, "Your post is too long");
-
-const labelList = z
-    .array(z.enum(POST_LABELS, { message: "Unknown label" }))
-    .max(POST_LABELS.length);
-
-const labels = labelList.optional().transform((value) => Array.from(new Set(value ?? [])));
-
-// For edits: undefined means "leave labels unchanged".
-const optionalLabels = labelList
-    .optional()
-    .transform((value) => (value ? Array.from(new Set(value)) : undefined));
-
-const postId = requiredString("Post id").trim().min(1, "Missing post id").max(64);
-
-export const createPostSchema = z.object({ title, content, labels });
-
-export const updateDraftSchema = z.object({
+/** A new post or an edit: the whole post, and whether it is a draft or public. */
+export const postSchema = z.object({
     title,
-    content,
-    labels,
-    status: z.enum(["draft", "published"]).default("draft"),
+    content: text("Content").min(1, "Content is required").max(MAX_CONTENT_LENGTH, "Your post is too long"),
+    labels: z
+        .array(z.enum(POST_LABELS, { error: "Unknown label" }))
+        .max(POST_LABELS.length)
+        .default([])
+        .transform((labels) => [...new Set(labels)]),
+    status: z.enum(["draft", "published"]),
 });
+export type PostInput = z.output<typeof postSchema>;
 
-export const updatePublishedSchema = z.object({ id: postId, title, content, labels: optionalLabels });
+export const aiPostSchema = z.object({ title: title.min(3, "Write a slightly longer title first") });
+export const aiSummarySchema = z.object({ postId: text("Post id").trim().min(1).max(64) });
 
-export const aiPostSchema = z.object({
-    title: title.refine((t) => t.length >= 3, "Write a slightly longer title first"),
-});
-
-export const aiSummarySchema = z.object({ postId });
-
-const emptyToUndefined = (value: unknown) => (value === "" ? undefined : value);
+/** A query parameter: an empty string counts as missing. */
+const query = <T extends z.ZodType>(schema: T) => z.preprocess((value) => (value === "" ? undefined : value), schema);
 
 export const listPostsQuerySchema = z.object({
-    q: z.preprocess(emptyToUndefined, z.string().trim().max(100, "Search is too long").optional()),
-    label: z.preprocess(emptyToUndefined, z.enum(POST_LABELS, { message: "Unknown label" }).optional()),
-    sort: z.preprocess(emptyToUndefined, z.enum(["latest", "popular"]).default("latest")),
-    page: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(500).default(1)),
-    limit: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(50).default(12)),
+    q: query(z.string().trim().max(100, "Search is too long").optional()),
+    label: query(z.enum(POST_LABELS, { error: "Unknown label" }).optional()),
+    sort: query(z.enum(["latest", "popular"]).default("latest")),
+    page: query(z.coerce.number().int().min(1).max(500).default(1)),
+    limit: query(z.coerce.number().int().min(1).max(50).default(12)),
 });
 
 export const adminUsersQuerySchema = z.object({
-    filter: z.preprocess(emptyToUndefined, z.enum(["newest", "suspended"], { message: "Unknown filter" }).default("newest")),
+    filter: query(z.enum(["newest", "suspended"], { error: "Unknown filter" }).default("newest")),
+});
+
+export const analyticsQuerySchema = z.object({
+    days: query(z.coerce.number().pipe(z.union([z.literal(7), z.literal(30), z.literal(90)])).default(30)),
 });

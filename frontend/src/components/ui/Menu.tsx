@@ -1,20 +1,19 @@
-import { KeyboardEvent, ReactNode, useEffect, useId, useRef, useState } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { Icon } from "@phosphor-icons/react";
-import { cn } from "../../lib/utils";
+import { cn, moveFocus } from "../../lib/utils";
 
-export interface MenuItem {
+/** What an item does: go to a route, open an external URL in a new tab, or run an action. */
+type MenuAction = { to: string } | { href: string } | { onSelect: () => unknown };
+
+export type MenuItem = MenuAction & {
   label: string;
   icon?: Icon;
-  onSelect?: () => void;
-  /** Internal route */
-  to?: string;
-  /** External URL, opens in a new tab */
-  href?: string;
   tone?: "danger";
   hidden?: boolean;
   className?: string;
-}
+};
 
 interface MenuProps {
   /** Accessible name for the trigger button */
@@ -32,15 +31,7 @@ const itemClass =
   "hover:bg-bone focus:bg-bone focus:outline-none";
 
 /** Dropdown menu with keyboard support: arrows to move, Escape to close. */
-export function Menu({
-  label,
-  trigger,
-  items,
-  header,
-  triggerClassName,
-  align = "end",
-  placement = "bottom",
-}: MenuProps) {
+export function Menu({ label, trigger, items, header, triggerClassName, align = "end", placement = "bottom" }: MenuProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -51,7 +42,7 @@ export function Menu({
     if (!open) return;
 
     const onPointerDown = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+      if (rootRef.current?.contains(event.target as Node) !== true) setOpen(false);
     };
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -71,22 +62,12 @@ export function Menu({
   }, [open]);
 
   const onMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const elements = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
-    const index = elements.indexOf(document.activeElement as HTMLElement);
-    let next = -1;
-    if (event.key === "ArrowDown") next = (index + 1) % elements.length;
-    if (event.key === "ArrowUp") next = (index - 1 + elements.length) % elements.length;
-    if (event.key === "Home") next = 0;
-    if (event.key === "End") next = elements.length - 1;
     if (event.key === "Tab") setOpen(false);
-    if (next >= 0) {
-      event.preventDefault();
-      elements[next]?.focus();
-    }
+    else moveFocus(event, '[role="menuitem"]', "ArrowUp", "ArrowDown");
   };
 
   const close = () => setOpen(false);
-  const visibleItems = items.filter((item) => !item.hidden);
+  const visibleItems = items.filter((item) => item.hidden !== true);
 
   return (
     <div ref={rootRef} className="relative">
@@ -113,7 +94,7 @@ export function Menu({
           className={cn(
             "absolute z-50 min-w-52 rounded-lg border border-line bg-surface p-1 shadow-float",
             align === "end" ? "right-0" : "left-0",
-            placement === "bottom" ? "top-full mt-2" : "bottom-full mb-2"
+            placement === "bottom" ? "top-full mt-2" : "bottom-full mb-2",
           )}
         >
           {header}
@@ -125,16 +106,20 @@ export function Menu({
                 {item.label}
               </>
             );
-            const className = cn(itemClass, item.tone === "danger" && "text-tag-red hover:bg-tag-red-bg focus:bg-tag-red-bg", item.className);
+            const className = cn(
+              itemClass,
+              item.tone === "danger" && "text-tag-red hover:bg-tag-red-bg focus:bg-tag-red-bg",
+              item.className,
+            );
 
-            if (item.to) {
+            if ("to" in item) {
               return (
                 <Link key={item.label} role="menuitem" to={item.to} onClick={close} className={className}>
                   {content}
                 </Link>
               );
             }
-            if (item.href) {
+            if ("href" in item) {
               return (
                 <a
                   key={item.label}
@@ -156,7 +141,7 @@ export function Menu({
                 type="button"
                 onClick={() => {
                   close();
-                  item.onSelect?.();
+                  void item.onSelect();
                 }}
                 className={className}
               >

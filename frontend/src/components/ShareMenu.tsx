@@ -1,4 +1,11 @@
-import { FacebookLogo, LinkSimple, LinkedinLogo, ShareNetwork, WhatsappLogo, XLogo } from "@phosphor-icons/react";
+import {
+  FacebookLogoIcon as FacebookLogo,
+  LinkSimpleIcon as LinkSimple,
+  LinkedinLogoIcon as LinkedinLogo,
+  ShareNetworkIcon as ShareNetwork,
+  WhatsappLogoIcon as WhatsappLogo,
+  XLogoIcon as XLogo,
+} from "@phosphor-icons/react";
 import { toast } from "react-toastify";
 import { Menu } from "./ui/Menu";
 import { buttonClasses } from "./ui/button";
@@ -44,7 +51,11 @@ export function ShareMenu({ url, title }: { url: string; title: string }) {
       items={[
         { label: "Copy link", icon: LinkSimple, onSelect: copyLink },
         { label: "Share on X", icon: XLogo, href: `https://twitter.com/intent/tweet?url=${encodedUrl}&text=${encodedTitle}` },
-        { label: "Share on LinkedIn", icon: LinkedinLogo, href: `https://www.linkedin.com/sharing/share-offsite/?url=${encodedUrl}` },
+        {
+          label: "Share on LinkedIn",
+          icon: LinkedinLogo,
+          href: `https://www.linkedin.com/sharing/share-offsite/?url=${encodedUrl}`,
+        },
         { label: "Share on Facebook", icon: FacebookLogo, href: `https://www.facebook.com/sharer/sharer.php?u=${encodedUrl}` },
         { label: "Share on WhatsApp", icon: WhatsappLogo, href: `https://wa.me/?text=${encodedTitle}%20${encodedUrl}` },
       ]}

@@ -12,7 +12,7 @@ Live site: [blognest.bylakshayjain.online](https://blognest.bylakshayjain.online
 - Likes, sharing, and reporting
 - AI first drafts and one-click article summaries, using Groq, Gemini, OpenRouter, or OpenAI
 - An automatic content check before a post goes public
-- A moderation dashboard for admins
+- An admin dashboard with site analytics and moderation tools
 
 ## Tech stack
 
@@ -48,14 +48,27 @@ npm run dev               # http://localhost:5173
 
 The AI features (drafting, summaries, and the pre-publish content check) work with any provider that speaks the OpenAI API. Set one key in `backend/.env`:
 
-| Provider | Variable | Cost | Get a key |
-| --- | --- | --- | --- |
-| Groq (default) | `GROQ_API_KEY` | Free tier, no card | [console.groq.com/keys](https://console.groq.com/keys) |
-| Google Gemini | `GEMINI_API_KEY` | Free tier | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) |
-| OpenRouter | `OPENROUTER_API_KEY` | Free models | [openrouter.ai/keys](https://openrouter.ai/keys) |
-| OpenAI | `OPENAI_API_KEY` | Paid | [platform.openai.com](https://platform.openai.com/api-keys) |
+| Provider | Variable | Get a key |
+| --- | --- | --- |
+| Groq (default) | `GROQ_API_KEY` | [console.groq.com/keys](https://console.groq.com/keys) |
+| Google Gemini | `GEMINI_API_KEY` | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) |
+| OpenRouter | `OPENROUTER_API_KEY` | [openrouter.ai/keys](https://openrouter.ai/keys) |
+| OpenAI | `OPENAI_API_KEY` | [platform.openai.com](https://platform.openai.com/api-keys) |
 
 You can also run a local model with Ollama by setting `AI_PROVIDER=custom`, `AI_BASE_URL`, and `AI_MODEL`. With no key at all, the site still works: AI buttons show a friendly "not set up" message and posts publish without the content check. All options are documented in [`backend/.env.example`](backend/.env.example).
+
+## Pages for search engines and link previews
+
+The frontend is a single-page React app. On Vercel, one server function, `frontend/api/render.js`, fills story pages, the explore page and 404s with their real text and tags, so search engines, link previews and AI crawlers can read them. It also serves `/sitemap.xml` and `/llms.txt` from the live API. The routes are in `frontend/vercel.json`, and the HTML is built in `frontend/server/seo.js`.
+
+## Checks
+
+```sh
+cd backend && npx tsc --noEmit && npx eslint src
+cd frontend && npm run lint && npm run build   # build also type-checks
+```
+
+Both apps use typescript-eslint's strict type-checked rules, plus exhaustive `switch` checks, strict boolean conditions and a complexity limit.
 
 ## Security
 

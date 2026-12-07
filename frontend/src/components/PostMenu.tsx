@@ -1,5 +1,12 @@
 import { useState } from "react";
-import { DotsThree, Flag, LinkSimple, PencilSimpleLine, Prohibit, Trash } from "@phosphor-icons/react";
+import {
+  DotsThreeIcon as DotsThree,
+  FlagIcon as Flag,
+  LinkSimpleIcon as LinkSimple,
+  PencilSimpleLineIcon as PencilSimpleLine,
+  ProhibitIcon as Prohibit,
+  TrashIcon as Trash,
+} from "@phosphor-icons/react";
 import { toast } from "react-toastify";
 import { api, getErrorMessage } from "../lib/api";
 import { SITE_URL } from "../config";
@@ -15,19 +22,42 @@ interface PostMenuProps {
   onDeleted?: (id: string) => void;
 }
 
-type Pending = "delete" | "report" | "suspend" | null;
+type Action = "delete" | "report" | "suspend";
+
+/** Admins remove a story; owners delete their draft or story. */
+const DELETE_COPY = {
+  remove: {
+    menu: "Remove story",
+    title: "Remove this story?",
+    description: "It will be taken down for everyone and leave the review queue.",
+    confirmLabel: "Remove",
+    done: "Story removed",
+  },
+  draft: {
+    menu: "Delete draft",
+    title: "Delete this draft?",
+    description: "This can't be undone.",
+    confirmLabel: "Delete",
+    done: "Draft deleted",
+  },
+  story: {
+    menu: "Delete story",
+    title: "Delete this story?",
+    description: "This can't be undone. The story will disappear from BlogNest.",
+    confirmLabel: "Delete",
+    done: "Story deleted",
+  },
+} as const;
 
 export function PostMenu({ postId, authorId, isDraft = false, onDeleted }: PostMenuProps) {
   const user = useAuthStore((s) => s.user);
   const fetchUserData = useAuthStore((s) => s.fetchUserData);
-  const [confirm, setConfirm] = useState<Pending>(null);
+  const [confirm, setConfirm] = useState<Action | null>(null);
   const [busy, setBusy] = useState(false);
 
   const isAdmin = user?.role === "admin";
-  const isOwner = Boolean(user && authorId && user.id === authorId);
-  const canDelete = isOwner || (isAdmin && !isDraft);
-  const canReport = !isOwner && !isAdmin && !isDraft;
-  const canSuspend = isAdmin && !isOwner && !isDraft && Boolean(authorId);
+  const isOwner = user !== null && user.id === authorId;
+  const deleteCopy = DELETE_COPY[deleteKind(isAdmin, isDraft)];
 
   const copyLink = async () => {
     try {
@@ -39,29 +69,58 @@ export function PostMenu({ postId, authorId, isDraft = false, onDeleted }: PostM
   };
 
   const askToReport = () => {
-    if (!user) {
-      toast.info("Sign in to report a story.", { toastId: "report-signin" });
-      return;
-    }
-    setConfirm("report");
+    if (user) setConfirm("report");
+    else toast.info("Sign in to report a story.", { toastId: "report-signin" });
   };
 
-  const runConfirmed = async () => {
-    setBusy(true);
-    try {
-      if (confirm === "delete") {
+  const dialogs = {
+    delete: {
+      ...deleteCopy,
+      tone: "danger",
+      run: async () => {
         await api.delete(isAdmin ? `/admin/${postId}` : `/blog/${postId}`);
-        toast.success(isAdmin ? "Story removed" : isDraft ? "Draft deleted" : "Story deleted");
         onDeleted?.(postId);
         if (isOwner) void fetchUserData();
-      } else if (confirm === "report") {
-        await api.post(`/blog/report/${postId}`);
-        toast.success("Thanks. Our team will review this story.");
-      } else if (confirm === "suspend") {
-        await api.post(`/admin/users/${authorId}/suspend`);
-        toast.success("Author suspended. Their stories are hidden.");
+        return deleteCopy.done;
+      },
+    },
+    report: {
+      title: "Report this story?",
+      description: "Report stories that are spam, hateful, harmful, or break the law. A moderator will review it.",
+      confirmLabel: "Report",
+      tone: "primary",
+      run: async () => {
+        await api.post(`/blog/${postId}/report`);
+        return "Thanks. Our team will review this story.";
+      },
+    },
+    suspend: {
+      title: "Suspend this author?",
+      description:
+        "They'll be signed out and can't sign in again, and every story they've published will be hidden. You can lift the suspension from the dashboard.",
+      confirmLabel: "Suspend",
+      tone: "danger",
+      run: async () => {
+        await api.post(`/admin/users/${authorId ?? ""}/suspend`);
         onDeleted?.(postId);
-      }
+        return "Author suspended. Their stories are hidden.";
+      },
+    },
+  } satisfies Record<
+    Action,
+    {
+      title: string;
+      description: string;
+      confirmLabel: string;
+      tone: "danger" | "primary";
+      run: () => Promise<string>;
+    }
+  >;
+
+  const runConfirmed = async (action: Action) => {
+    setBusy(true);
+    try {
+      toast.success(await dialogs[action].run());
       setConfirm(null);
     } catch (error) {
       toast.error(getErrorMessage(error));
@@ -78,60 +137,58 @@ export function PostMenu({ postId, authorId, isDraft = false, onDeleted }: PostM
         triggerClassName="focus-ring relative z-10 inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-bone hover:text-ink"
         trigger={<DotsThree size={20} weight="bold" aria-hidden="true" />}
         items={[
-          { label: "Edit story", icon: PencilSimpleLine, to: `/publish/${postId}`, hidden: !isOwner || isDraft },
-          { label: "Copy link", icon: LinkSimple, onSelect: copyLink, hidden: isDraft },
-          { label: "Report story", icon: Flag, onSelect: askToReport, hidden: !canReport },
-          { label: "Suspend author", icon: Prohibit, tone: "danger", onSelect: () => setConfirm("suspend"), hidden: !canSuspend },
           {
-            label: isAdmin ? "Remove story" : isDraft ? "Delete draft" : "Delete story",
+            label: "Edit story",
+            icon: PencilSimpleLine,
+            to: `/publish/${postId}`,
+            hidden: !isOwner || isDraft,
+          },
+          {
+            label: "Copy link",
+            icon: LinkSimple,
+            onSelect: copyLink,
+            hidden: isDraft,
+          },
+          {
+            label: "Report story",
+            icon: Flag,
+            onSelect: askToReport,
+            hidden: isOwner || isAdmin || isDraft,
+          },
+          {
+            label: "Suspend author",
+            icon: Prohibit,
+            tone: "danger",
+            onSelect: () => setConfirm("suspend"),
+            hidden: !isAdmin || isOwner || isDraft || authorId === undefined,
+          },
+          {
+            label: deleteCopy.menu,
             icon: Trash,
             tone: "danger",
             onSelect: () => setConfirm("delete"),
-            hidden: !canDelete,
+            hidden: !isOwner && (!isAdmin || isDraft),
           },
         ]}
       />
 
-      {confirm === "delete" && (
+      {confirm !== null && (
         <ConfirmDialog
           open
-          title={isAdmin ? "Remove this story?" : isDraft ? "Delete this draft?" : "Delete this story?"}
-          description={
-            isAdmin
-              ? "It will be taken down for everyone and leave the review queue."
-              : isDraft
-                ? "This can't be undone."
-                : "This can't be undone. The story will disappear from BlogNest."
-          }
-          confirmLabel={isAdmin ? "Remove" : "Delete"}
+          tone={dialogs[confirm].tone}
+          title={dialogs[confirm].title}
+          description={dialogs[confirm].description}
+          confirmLabel={dialogs[confirm].confirmLabel}
           busy={busy}
-          onConfirm={runConfirmed}
-          onCancel={() => setConfirm(null)}
-        />
-      )}
-      {confirm === "suspend" && (
-        <ConfirmDialog
-          open
-          title="Suspend this author?"
-          description="They'll be signed out and can't sign in again, and every story they've published will be hidden. You can lift the suspension from the dashboard."
-          confirmLabel="Suspend"
-          busy={busy}
-          onConfirm={runConfirmed}
-          onCancel={() => setConfirm(null)}
-        />
-      )}
-      {confirm === "report" && (
-        <ConfirmDialog
-          open
-          tone="primary"
-          title="Report this story?"
-          description="Report stories that are spam, hateful, harmful, or break the law. A moderator will review it."
-          confirmLabel="Report"
-          busy={busy}
-          onConfirm={runConfirmed}
+          onConfirm={() => runConfirmed(confirm)}
           onCancel={() => setConfirm(null)}
         />
       )}
     </>
   );
+}
+
+function deleteKind(isAdmin: boolean, isDraft: boolean): keyof typeof DELETE_COPY {
+  if (isAdmin) return "remove";
+  return isDraft ? "draft" : "story";
 }

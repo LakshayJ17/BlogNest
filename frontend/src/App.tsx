@@ -1,8 +1,10 @@
 import "./App.css";
-import { lazy, ReactNode, Suspense, useEffect, useState } from "react";
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import type { ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { ToastContainer } from "react-toastify";
 import { useAuthStore } from "./store/auth";
+import { HOME_FOR_ROLE, type User } from "./lib/types";
 import Home from "./pages/Home";
 import { Blogs } from "./pages/Blogs";
 import { Unauthorized } from "./components/Unauthorized";
@@ -47,25 +49,15 @@ function FullPageLoader() {
   );
 }
 
-/** Signed-in writers only. Admins are sent to their dashboard. */
-function RequireUser({ children }: { children: ReactNode }) {
+/**
+ * Who may open a group of routes. Guests get a sign-in prompt (or the page, with
+ * `guests`), and a signed-in user with the other role is sent to their own home.
+ */
+function Only({ role, guests = false }: { role: User["role"]; guests?: boolean }) {
   const user = useAuthStore((s) => s.user);
-  if (!user) return <Unauthorized />;
-  if (user.role === "admin") return <Navigate to="/admin-dashboard" replace />;
-  return children;
-}
-
-function RequireAdmin({ children }: { children: ReactNode }) {
-  const user = useAuthStore((s) => s.user);
-  if (!user) return <Unauthorized />;
-  if (user.role !== "admin") return <Navigate to="/" replace />;
-  return children;
-}
-
-function WritersOnly({ children }: { children: ReactNode }) {
-  const user = useAuthStore((s) => s.user);
-  if (user?.role === "admin") return <Navigate to="/admin-dashboard" replace />;
-  return children;
+  if (!user) return guests ? <Outlet /> : <Unauthorized />;
+  if (user.role !== role) return <Navigate to={HOME_FOR_ROLE[user.role]} replace />;
+  return <Outlet />;
 }
 
 /** A crash on one page shouldn't follow the reader to the next one. */
@@ -88,21 +80,26 @@ function App() {
     <BrowserRouter>
       <ScrollToTop />
       <RouteErrorBoundary>
-      <Suspense fallback={<FullPageLoader />}>
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/signin" element={<Signin />} />
-          <Route path="/signup" element={<Signup />} />
-          <Route path="/blog/:id" element={<Blog />} />
-          <Route path="/blogs" element={<WritersOnly><Blogs /></WritersOnly>} />
-          <Route path="/publish" element={<RequireUser><Publish /></RequireUser>} />
-          <Route path="/publish/:id" element={<RequireUser><Publish /></RequireUser>} />
-          <Route path="/drafts" element={<RequireUser><Drafts /></RequireUser>} />
-          <Route path="/profile" element={<RequireUser><ProfilePage /></RequireUser>} />
-          <Route path="/admin-dashboard" element={<RequireAdmin><AdminDashboard /></RequireAdmin>} />
-          <Route path="*" element={<NotFound />} />
-        </Routes>
-      </Suspense>
+        <Suspense fallback={<FullPageLoader />}>
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/signin" element={<Signin />} />
+            <Route path="/signup" element={<Signup />} />
+            <Route path="/blog/:id" element={<Blog />} />
+            <Route element={<Only role="user" guests />}>
+              <Route path="/blogs" element={<Blogs />} />
+            </Route>
+            <Route element={<Only role="user" />}>
+              <Route path="/publish/:id?" element={<Publish />} />
+              <Route path="/drafts" element={<Drafts />} />
+              <Route path="/profile" element={<ProfilePage />} />
+            </Route>
+            <Route element={<Only role="admin" />}>
+              <Route path="/admin-dashboard" element={<AdminDashboard />} />
+            </Route>
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </Suspense>
       </RouteErrorBoundary>
 
       <ToastContainer

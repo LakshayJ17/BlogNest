@@ -1,157 +1,113 @@
 import axios from "axios";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, getErrorMessage, isStatus } from "../lib/api";
-import type { Post, PostPreview } from "../lib/types";
+import type { PostPreview } from "../lib/types";
 
-type LoadStatus = "loading" | "ready" | "error";
+/** The state of data loaded from the API. Only "ready" has data, so it can't be read early. */
+export type Load<T> =
+  { state: "loading" } | { state: "notFound" } | { state: "error"; message: string } | { state: "ready"; data: T };
 
-interface FeedResponse {
+type Params = Record<string, string | number | undefined>;
+
+/** GET once more after a failure: the database may be waking up. Not after a 404 or a cancel. */
+async function getWithRetry<T>(path: string, params: Params, signal: AbortSignal): Promise<T> {
+  const get = async () => (await api.get<T>(path, { params, signal })).data;
+  try {
+    return await get();
+  } catch (error) {
+    if (isStatus(error, 404) || axios.isCancel(error)) throw error;
+    return get();
+  }
+}
+
+/**
+ * GET `path` (null waits). Cancels superseded requests and retries once quietly.
+ * `retry` reloads from scratch; `refresh` reloads in the background, keeping the
+ * current data on screen (and on failure); `update` changes the data locally.
+ */
+export function useApi<T>(path: string | null, params?: Params) {
+  const [load, setLoad] = useState<Load<T>>({ state: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  const quiet = useRef(false);
+  const paramsKey = JSON.stringify(params ?? {});
+
+  useEffect(() => {
+    if (path === null) return;
+    const controller = new AbortController();
+    const query = JSON.parse(paramsKey) as Params;
+    const isQuiet = quiet.current;
+    quiet.current = false;
+    if (!isQuiet) setLoad({ state: "loading" });
+    getWithRetry<T>(path, query, controller.signal).then(
+      (data) => setLoad({ state: "ready", data }),
+      (error: unknown) => {
+        if (axios.isCancel(error) || isQuiet) return;
+        setLoad(isStatus(error, 404) ? { state: "notFound" } : { state: "error", message: getErrorMessage(error) });
+      },
+    );
+    return () => controller.abort();
+  }, [path, paramsKey, attempt]);
+
+  const update = useCallback((change: (data: T) => T) => {
+    setLoad((current) => (current.state === "ready" ? { state: "ready", data: change(current.data) } : current));
+  }, []);
+
+  const refresh = useCallback(() => {
+    quiet.current = true;
+    setAttempt((n) => n + 1);
+  }, []);
+
+  return { load, retry: () => setAttempt((n) => n + 1), refresh, update };
+}
+
+interface FeedPage {
   posts: PostPreview[];
   page: number;
   hasMore: boolean;
 }
 
-interface FeedOptions {
-  q?: string;
-  label?: string;
-  sort?: "latest" | "popular";
-  limit?: number;
-}
-
-/** Paginated public feed. Ignores responses from superseded searches. */
-export function useBlogs({ q, label, sort = "latest", limit = 12 }: FeedOptions = {}) {
-  const [posts, setPosts] = useState<PostPreview[]>([]);
-  const [page, setPage] = useState(1);
-  const [hasMore, setHasMore] = useState(false);
-  const [status, setStatus] = useState<LoadStatus>("loading");
-  const [error, setError] = useState("");
+/** The public feed, one page at a time. "Load more" appends the next page. */
+export function useFeed(filters: { q?: string; label?: string; sort?: "latest" | "popular"; limit?: number }) {
+  const params = {
+    q: filters.q?.trim() || undefined,
+    label: filters.label || undefined,
+    sort: filters.sort ?? "latest",
+    limit: filters.limit ?? 12,
+  };
+  const { load, retry, update } = useApi<FeedPage>("/blog/bulk", params);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [reloadKey, setReloadKey] = useState(0);
-
-  const params = { q: q?.trim() || undefined, label: label || undefined, sort, limit };
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setStatus("loading");
-
-    api
-      .get<FeedResponse>("/blog/bulk", { params: { ...params, page: 1 }, signal: controller.signal })
-      .then(({ data }) => {
-        setPosts(data.posts);
-        setPage(1);
-        setHasMore(data.hasMore);
-        setStatus("ready");
-      })
-      .catch((err) => {
-        if (axios.isCancel(err)) return;
-        setError(getErrorMessage(err, "Couldn't load stories."));
-        setStatus("error");
-      });
-
-    return () => controller.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [params.q, params.label, sort, limit, reloadKey]);
+  const [moreError, setMoreError] = useState("");
 
   const loadMore = async () => {
-    if (loadingMore || !hasMore) return;
+    if (load.state !== "ready" || !load.data.hasMore || loadingMore) return;
     setLoadingMore(true);
+    setMoreError("");
     try {
-      const { data } = await api.get<FeedResponse>("/blog/bulk", { params: { ...params, page: page + 1 } });
-      setPosts((current) => {
-        const seen = new Set(current.map((p) => p.id));
-        return [...current, ...data.posts.filter((p) => !seen.has(p.id))];
+      const next = (
+        await api.get<FeedPage>("/blog/bulk", {
+          params: { ...params, page: load.data.page + 1 },
+        })
+      ).data;
+      update((current) => {
+        const seen = new Set(current.posts.map((p) => p.id));
+        return {
+          ...next,
+          posts: [...current.posts, ...next.posts.filter((p) => !seen.has(p.id))],
+        };
       });
-      setPage(data.page);
-      setHasMore(data.hasMore);
-    } catch (err) {
-      setError(getErrorMessage(err, "Couldn't load more stories."));
+    } catch (error) {
+      setMoreError(getErrorMessage(error, "Couldn't load more stories."));
     } finally {
       setLoadingMore(false);
     }
   };
 
-  const removePost = useCallback((id: string) => {
-    setPosts((current) => current.filter((p) => p.id !== id));
-  }, []);
-
-  return {
-    posts,
-    status,
-    error,
-    hasMore,
-    loadingMore,
-    loadMore,
-    removePost,
-    retry: () => setReloadKey((k) => k + 1),
-  };
-}
-
-export function useBlog(id: string | undefined) {
-  const [post, setPost] = useState<Post | null>(null);
-  const [status, setStatus] = useState<LoadStatus | "notFound">("loading");
-  const [error, setError] = useState("");
-  const [reloadKey, setReloadKey] = useState(0);
-
-  useEffect(() => {
-    if (!id) {
-      setStatus("notFound");
-      return;
-    }
-    const controller = new AbortController();
-    setStatus("loading");
-
-    api
-      .get<{ post: Post }>(`/blog/${encodeURIComponent(id)}`, { signal: controller.signal })
-      .then(({ data }) => {
-        setPost(data.post);
-        setStatus("ready");
-      })
-      .catch((err) => {
-        if (axios.isCancel(err)) return;
-        if (isStatus(err, 404)) {
-          setStatus("notFound");
-        } else {
-          setError(getErrorMessage(err, "Couldn't load this story."));
-          setStatus("error");
-        }
-      });
-
-    return () => controller.abort();
-  }, [id, reloadKey]);
-
-  return { post, status, error, retry: () => setReloadKey((k) => k + 1) };
-}
-
-export function useDrafts() {
-  const [drafts, setDrafts] = useState<PostPreview[]>([]);
-  const [status, setStatus] = useState<LoadStatus>("loading");
-  const [error, setError] = useState("");
-  const [reloadKey, setReloadKey] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setStatus("loading");
-
-    api
-      .get<{ drafts: PostPreview[] }>("/blog/drafts", { signal: controller.signal })
-      .then(({ data }) => {
-        setDrafts(data.drafts);
-        setStatus("ready");
-      })
-      .catch((err) => {
-        if (axios.isCancel(err)) return;
-        setError(getErrorMessage(err, "Couldn't load your drafts."));
-        setStatus("error");
-      });
-
-    return () => controller.abort();
-  }, [reloadKey]);
-
-  const removeDraft = useCallback((id: string) => {
-    setDrafts((current) => current.filter((d) => d.id !== id));
-  }, []);
-
-  return { drafts, status, error, removeDraft, retry: () => setReloadKey((k) => k + 1) };
+  const removePost = (id: string) =>
+    update((current) => ({
+      ...current,
+      posts: current.posts.filter((p) => p.id !== id),
+    }));
+  return { load, retry, loadMore, loadingMore, moreError, removePost };
 }
 
 /** Debounce a fast-changing value, e.g. a search box. */

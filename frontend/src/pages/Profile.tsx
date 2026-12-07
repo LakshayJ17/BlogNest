@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
-import { Notebook, NotePencil } from "@phosphor-icons/react";
+import { NotebookIcon as Notebook, NotePencilIcon as NotePencil } from "@phosphor-icons/react";
 import { useAuthStore } from "../store/auth";
 import { PageShell } from "../components/PageShell";
 import { Avatar } from "../components/Avatar";
@@ -80,7 +80,7 @@ export const ProfilePage = () => {
                 onClick={() => setTab(value)}
                 className={cn(
                   "focus-ring -mb-px cursor-pointer border-b-2 pb-3 text-sm transition-colors",
-                  tab === value ? "border-accent font-medium text-ink" : "border-transparent text-muted hover:text-ink"
+                  tab === value ? "border-accent font-medium text-ink" : "border-transparent text-muted hover:text-ink",
                 )}
               >
                 {value === "published" ? "Published" : "Drafts"}
@@ -102,9 +102,7 @@ export const ProfilePage = () => {
               className="border-t-0"
               icon={tab === "published" ? NotePencil : Notebook}
               title={tab === "published" ? "Nothing published yet" : "No drafts"}
-              description={
-                tab === "published" ? "Stories you publish show up here." : "Drafts you save show up here."
-              }
+              description={tab === "published" ? "Stories you publish show up here." : "Drafts you save show up here."}
               action={
                 <Link to="/publish" className={buttonClasses()}>
                   Write a story

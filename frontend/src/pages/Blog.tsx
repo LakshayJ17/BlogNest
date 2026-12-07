@@ -1,12 +1,12 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
-import { FileX, MagicWand, PencilSimpleLine } from "@phosphor-icons/react";
-import { useBlog } from "../hooks";
+import { FileXIcon as FileX, MagicWandIcon as MagicWand, PencilSimpleLineIcon as PencilSimpleLine } from "@phosphor-icons/react";
+import { useApi } from "../hooks";
 import { useLike } from "../hooks/useLike";
 import { useAuthStore } from "../store/auth";
 import { safeHtml, storyMeta } from "../lib/content";
-import { AI_LABEL, type Post } from "../lib/types";
+import { AI_LABEL, HOME_FOR_ROLE, type Post } from "../lib/types";
 import { SHARE_IMAGE, SITE_URL } from "../config";
 import { PageShell } from "../components/PageShell";
 import { Avatar } from "../components/Avatar";
@@ -16,36 +16,41 @@ import { PostedDate } from "../components/PostedDate";
 import { ShareMenu } from "../components/ShareMenu";
 import { PostMenu } from "../components/PostMenu";
 import { AISummary } from "../components/AISummary";
-import { EmptyState, ErrorState } from "../components/EmptyState";
+import { EmptyState } from "../components/EmptyState";
+import { Loaded } from "../components/Loaded";
 import { buttonClasses } from "../components/ui/button";
 
 export const Blog = () => {
-  const { id } = useParams();
-  const { post, status, error, retry } = useBlog(id);
+  const { id = "" } = useParams();
+  const { load, retry } = useApi<{ post: Post }>(`/blog/${encodeURIComponent(id)}`);
 
   return (
     <PageShell footer className="max-w-[46rem]">
-      {status === "loading" && <ArticleSkeleton />}
-      {status === "error" && <ErrorState message={error} onRetry={retry} />}
-      {status === "notFound" && (
-        <>
-          <Helmet>
-            <title>Story not found | BlogNest</title>
-            <meta name="robots" content="noindex" />
-          </Helmet>
-          <EmptyState
-            icon={FileX}
-            title="This story isn't here"
-            description="It may have been deleted, or the link is wrong."
-            action={
-              <Link to="/blogs" className={buttonClasses()}>
-                Browse stories
-              </Link>
-            }
-          />
-        </>
-      )}
-      {status === "ready" && post && <Article post={post} />}
+      <Loaded
+        load={load}
+        onRetry={retry}
+        loading={<ArticleSkeleton />}
+        notFound={
+          <>
+            <Helmet>
+              <title>Story not found | BlogNest</title>
+              <meta name="robots" content="noindex" />
+            </Helmet>
+            <EmptyState
+              icon={FileX}
+              title="This story isn't here"
+              description="It may have been deleted, or the link is wrong."
+              action={
+                <Link to="/blogs" className={buttonClasses()}>
+                  Browse stories
+                </Link>
+              }
+            />
+          </>
+        }
+      >
+        {({ post }) => <Article post={post} />}
+      </Loaded>
     </PageShell>
   );
 };
@@ -59,51 +64,13 @@ function Article({ post }: { post: Post }) {
   const { liked, likes, toggleLike, disabled } = useLike(post.id, post._count.likes, { disabled: isDraft });
 
   const html = useMemo(() => safeHtml(post.content), [post.content]);
-  const meta = useMemo(() => storyMeta(html), [html]);
-  const description = meta.description || "Read this story on BlogNest.";
-  const image = meta.image ?? SHARE_IMAGE;
   const url = `${SITE_URL}/blog/${post.id}`;
   const topics = post.labels.filter((l) => l !== AI_LABEL);
   const aiAssisted = post.labels.includes(AI_LABEL);
 
-  // Kept in step with storyPage() in server/seo.js, which sends these tags before the app loads.
   return (
     <>
-      <Helmet>
-        <title>{`${post.title} | BlogNest`}</title>
-        <meta name="description" content={description} />
-        <meta name="author" content={post.author.name} />
-        <meta property="og:type" content="article" />
-        <meta property="og:title" content={post.title} />
-        <meta property="og:description" content={description} />
-        <meta property="og:url" content={url} />
-        <meta property="og:image" content={image} />
-        <meta property="og:image:alt" content={post.title} />
-        <meta property="article:published_time" content={post.date} />
-        {topics.map((topic) => (
-          <meta key={topic} property="article:tag" content={topic} />
-        ))}
-        <meta name="twitter:card" content="summary_large_image" />
-        <link rel="canonical" href={url} />
-        {isDraft && <meta name="robots" content="noindex" />}
-        {/* "<" is escaped so a title like "</script>" can't end this tag early. */}
-        <script type="application/ld+json">
-          {JSON.stringify({
-            "@context": "https://schema.org",
-            "@type": "BlogPosting",
-            headline: post.title,
-            description,
-            image: [image],
-            datePublished: post.date,
-            author: { "@type": "Person", name: post.author.name },
-            publisher: { "@type": "Organization", name: "BlogNest", url: SITE_URL },
-            mainEntityOfPage: { "@type": "WebPage", "@id": url },
-            url,
-            inLanguage: "en",
-            ...(topics.length ? { keywords: topics.join(", "), articleSection: topics[0] } : {}),
-          }).replace(/</g, "\\u003c")}
-        </script>
-      </Helmet>
+      <ArticleHead post={post} html={html} url={url} topics={topics} />
 
       <article>
         {isDraft && (
@@ -179,7 +146,7 @@ function Article({ post }: { post: Post }) {
               postId={post.id}
               authorId={post.authorId}
               isDraft={isDraft}
-              onDeleted={() => navigate(user?.role === "admin" ? "/admin-dashboard" : "/blogs", { replace: true })}
+              onDeleted={() => void navigate(HOME_FOR_ROLE[user?.role ?? "user"], { replace: true })}
             />
           </div>
         </div>
@@ -202,6 +169,50 @@ function Article({ post }: { post: Post }) {
         </footer>
       </article>
     </>
+  );
+}
+
+/** Search and share tags. Kept in step with storyPage() in server/seo.js, which sends them before the app loads. */
+function ArticleHead({ post, html, url, topics }: { post: Post; html: string; url: string; topics: string[] }) {
+  const meta = useMemo(() => storyMeta(html), [html]);
+  const description = meta.description || "Read this story on BlogNest.";
+  const image = meta.image ?? SHARE_IMAGE;
+  return (
+    <Helmet>
+      <title>{`${post.title} | BlogNest`}</title>
+      <meta name="description" content={description} />
+      <meta name="author" content={post.author.name} />
+      <meta property="og:type" content="article" />
+      <meta property="og:title" content={post.title} />
+      <meta property="og:description" content={description} />
+      <meta property="og:url" content={url} />
+      <meta property="og:image" content={image} />
+      <meta property="og:image:alt" content={post.title} />
+      <meta property="article:published_time" content={post.date} />
+      {topics.map((topic) => (
+        <meta key={topic} property="article:tag" content={topic} />
+      ))}
+      <meta name="twitter:card" content="summary_large_image" />
+      <link rel="canonical" href={url} />
+      {post.status === "draft" && <meta name="robots" content="noindex" />}
+      {/* "<" is escaped so a title like "</script>" can't end this tag early. */}
+      <script type="application/ld+json">
+        {JSON.stringify({
+          "@context": "https://schema.org",
+          "@type": "BlogPosting",
+          headline: post.title,
+          description,
+          image: [image],
+          datePublished: post.date,
+          author: { "@type": "Person", name: post.author.name },
+          publisher: { "@type": "Organization", name: "BlogNest", url: SITE_URL },
+          mainEntityOfPage: { "@type": "WebPage", "@id": url },
+          url,
+          inLanguage: "en",
+          ...(topics.length > 0 ? { keywords: topics.join(", "), articleSection: topics[0] } : {}),
+        }).replace(/</g, "\\u003c")}
+      </script>
+    </Helmet>
   );
 }
 

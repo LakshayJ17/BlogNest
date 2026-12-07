@@ -1,5 +1,5 @@
 import { Link, useLocation } from "react-router-dom";
-import { LockSimple } from "@phosphor-icons/react";
+import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react";
 import { PageShell } from "./PageShell";
 import { EmptyState } from "./EmptyState";
 import { buttonClasses } from "./ui/button";

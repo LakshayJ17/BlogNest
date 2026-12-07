@@ -1,11 +1,11 @@
-import { Sparkle } from "@phosphor-icons/react";
+import { SparkleIcon as Sparkle } from "@phosphor-icons/react";
 import { AI_LABEL } from "../lib/types";
 import { cn } from "../lib/utils";
 
 /** The story's first topic as a magazine-style kicker, plus an AI flag when relevant. */
 export function StoryKicker({ labels, className }: { labels?: string[]; className?: string }) {
   const topic = labels?.find((l) => l !== AI_LABEL);
-  const ai = labels?.includes(AI_LABEL);
+  const ai = labels?.includes(AI_LABEL) === true;
   if (!topic && !ai) return null;
 
   return (
@@ -34,7 +34,7 @@ export function TopicTab({ label, selected, onSelect }: { label: string; selecte
       onClick={onSelect}
       className={cn(
         "focus-ring -mb-px shrink-0 cursor-pointer border-b-2 pb-3 pt-1 text-sm transition-colors",
-        selected ? "border-accent font-medium text-ink" : "border-transparent text-muted hover:text-ink"
+        selected ? "border-accent font-medium text-ink" : "border-transparent text-muted hover:text-ink",
       )}
     >
       {label}
@@ -64,7 +64,7 @@ export function LabelToggle({
         "focus-ring inline-flex h-9 shrink-0 cursor-pointer items-center rounded-md border px-3 text-sm transition-colors active:scale-[0.98] disabled:opacity-50",
         selected
           ? "border-accent bg-accent text-white"
-          : "border-line-strong bg-surface text-ink-soft hover:border-[#a9b6ae] hover:bg-bone"
+          : "border-line-strong bg-surface text-ink-soft hover:border-[#a9b6ae] hover:bg-bone",
       )}
     >
       {label}

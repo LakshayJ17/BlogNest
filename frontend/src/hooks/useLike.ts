@@ -16,7 +16,7 @@ export const useLike = (postId: string, initialLikes: number, options?: { disabl
   useEffect(() => setLikes(initialLikes), [initialLikes]);
 
   const disabled = Boolean(options?.disabled) || user?.role === "admin";
-  const liked = Boolean(user?.likedPostIds?.includes(postId));
+  const liked = Boolean(user?.likedPostIds.includes(postId));
 
   const toggleLike = async () => {
     if (disabled || pending) return;

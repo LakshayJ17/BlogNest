@@ -25,18 +25,21 @@ export function onUnauthorized(handler: (reason: SignOutReason) => void) {
   unauthorizedHandler = handler;
 }
 
+/** The JSON error body every API failure sends. */
+type ErrorBody = { error?: unknown; code?: unknown } | undefined;
+
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
-    if (axios.isAxiosError(error) && error.response?.status === 401 && readToken()) {
+  (error: unknown) => {
+    if (axios.isAxiosError<ErrorBody>(error) && error.response?.status === 401 && readToken()) {
       unauthorizedHandler?.(error.response.data?.code === "account_suspended" ? "suspended" : "expired");
     }
-    return Promise.reject(error);
-  }
+    return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+  },
 );
 
 export function getErrorMessage(error: unknown, fallback = "Something went wrong. Please try again."): string {
-  if (axios.isAxiosError(error)) {
+  if (axios.isAxiosError<ErrorBody>(error)) {
     const message = error.response?.data?.error;
     if (typeof message === "string" && message) return message;
     if (error.code === "ECONNABORTED") return "The server took too long to respond. Please try again.";

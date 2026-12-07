@@ -1,10 +1,16 @@
 import { useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
-import { ArrowRight, ArrowUpRight, MagicWand, Plus, Sparkle } from "@phosphor-icons/react";
-import { useBlogs } from "../hooks";
+import {
+  ArrowRightIcon as ArrowRight,
+  ArrowUpRightIcon as ArrowUpRight,
+  MagicWandIcon as MagicWand,
+  PlusIcon as Plus,
+  SparkleIcon as Sparkle,
+} from "@phosphor-icons/react";
+import { useApi } from "../hooks";
 import { useAuthStore } from "../store/auth";
-import { LABELS } from "../lib/types";
+import { HOME_FOR_ROLE, LABELS, type PostPreview } from "../lib/types";
 import { Navbar } from "../components/Navbar";
 import { Footer } from "../components/Footer";
 import { BlogCard, StoryRow } from "../components/BlogCard";
@@ -60,11 +66,13 @@ const FAQS = [
 export default function Home() {
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
-  const popular = useBlogs({ sort: "popular", limit: 4 });
-  const latest = useBlogs({ sort: "latest", limit: 4 });
+  const popular = useApi<{ posts: PostPreview[] }>("/blog/bulk", { sort: "popular", limit: 4 }).load;
+  const latest = useApi<{ posts: PostPreview[] }>("/blog/bulk", { sort: "latest", limit: 4 }).load;
+  const popularPosts = popular.state === "ready" ? popular.data.posts : [];
+  const latestPosts = latest.state === "ready" ? latest.data.posts : [];
 
   useEffect(() => {
-    if (user) navigate(user.role === "admin" ? "/admin-dashboard" : "/blogs", { replace: true });
+    if (user) void navigate(HOME_FOR_ROLE[user.role], { replace: true });
   }, [user, navigate]);
 
   return (
@@ -99,8 +107,8 @@ export default function Home() {
                 A blogging platform for people with something <em className="text-accent">to say.</em>
               </h1>
               <p className="mt-6 max-w-xl text-lg leading-relaxed text-muted">
-                Write in a clean editor, get a first draft from AI when the page is blank, and publish to readers who
-                can summarize any story in one click.
+                Write in a clean editor, get a first draft from AI when the page is blank, and publish to readers who can
+                summarize any story in one click.
               </p>
               <div className="mt-9 flex flex-col gap-3 sm:flex-row">
                 <Link to="/signup" className={buttonClasses({ size: "lg" })}>
@@ -133,8 +141,8 @@ export default function Home() {
                   See all
                 </Link>
               </div>
-              <div className="divide-y divide-line" aria-busy={popular.status === "loading"}>
-                {popular.status === "loading" &&
+              <div className="divide-y divide-line" aria-busy={popular.state === "loading"}>
+                {popular.state === "loading" &&
                   [0, 1, 2, 3].map((i) => (
                     <div key={i} className="animate-pulse py-5 pl-11" aria-hidden="true">
                       <div className="h-2.5 w-16 rounded-full bg-line" />
@@ -142,9 +150,10 @@ export default function Home() {
                       <div className="mt-2 h-3 w-24 rounded-full bg-bone" />
                     </div>
                   ))}
-                {popular.status === "ready" &&
-                  popular.posts.map((post, index) => <StoryRow key={post.id} post={post} index={index} />)}
-                {(popular.status === "error" || (popular.status === "ready" && popular.posts.length === 0)) && (
+                {popularPosts.map((post, index) => (
+                  <StoryRow key={post.id} post={post} index={index} />
+                ))}
+                {popular.state !== "loading" && popularPosts.length === 0 && (
                   <p className="py-8 text-[15px] text-muted">
                     The first stories will show up here.{" "}
                     <Link to="/signup" className={textLink}>
@@ -162,7 +171,10 @@ export default function Home() {
               <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                 <div>
                   <p className="kicker">Contents</p>
-                  <h2 id="topics-heading" className="mt-3 font-serif text-4xl font-normal tracking-[-0.025em] text-ink sm:text-5xl">
+                  <h2
+                    id="topics-heading"
+                    className="mt-3 font-serif text-4xl font-normal tracking-[-0.025em] text-ink sm:text-5xl"
+                  >
                     Browse by topic
                   </h2>
                 </div>
@@ -197,7 +209,10 @@ export default function Home() {
             <div className="mx-auto grid max-w-6xl items-center gap-14 px-5 py-20 sm:px-8 lg:grid-cols-12 lg:gap-16 lg:py-28">
               <div className="lg:col-span-5">
                 <p className="kicker">The editor</p>
-                <h2 id="editor-heading" className="mt-3 font-serif text-4xl font-normal leading-[1.08] tracking-[-0.025em] text-ink sm:text-5xl">
+                <h2
+                  id="editor-heading"
+                  className="mt-3 font-serif text-4xl font-normal leading-[1.08] tracking-[-0.025em] text-ink sm:text-5xl"
+                >
                   A quiet page, with AI when you ask for it
                 </h2>
                 <ul className="mt-8 space-y-4">
@@ -226,7 +241,10 @@ export default function Home() {
               <div className="flex items-end justify-between gap-6 border-b-2 border-accent pb-4">
                 <div>
                   <p className="kicker">Latest</p>
-                  <h2 id="latest-heading" className="mt-3 font-serif text-4xl font-normal tracking-[-0.025em] text-ink sm:text-5xl">
+                  <h2
+                    id="latest-heading"
+                    className="mt-3 font-serif text-4xl font-normal tracking-[-0.025em] text-ink sm:text-5xl"
+                  >
                     New on BlogNest
                   </h2>
                 </div>
@@ -234,15 +252,16 @@ export default function Home() {
                   All stories
                 </Link>
               </div>
-              <div className="grid gap-x-14 md:grid-cols-2" aria-busy={latest.status === "loading"}>
-                {latest.status === "loading" &&
+              <div className="grid gap-x-14 md:grid-cols-2" aria-busy={latest.state === "loading"}>
+                {latest.state === "loading" &&
                   [0, 1].map((i) => (
                     <div key={i} className="border-b border-line">
                       <BlogSkeleton />
                     </div>
                   ))}
-                {latest.status === "ready" &&
-                  latest.posts.map((post) => <BlogCard key={post.id} post={post} className="border-b border-line" />)}
+                {latestPosts.map((post) => (
+                  <BlogCard key={post.id} post={post} className="border-b border-line" />
+                ))}
               </div>
             </div>
           </section>
@@ -339,12 +358,11 @@ function EditorMock() {
 
         <div className="mt-6 space-y-4 font-serif text-[1.0625rem] leading-relaxed text-ink-soft">
           <p>
-            Day one was mostly reaching for a pocket that held nothing. By day three I had finished two books and
-            learned the names of the birds outside my window.
+            Day one was mostly reaching for a pocket that held nothing. By day three I had finished two books and learned the
+            names of the birds outside my window.
           </p>
           <p className="text-muted">
-            The surprise was not how much time I gained, but how much of it I had been handing out in thirty-second
-            pieces.
+            The surprise was not how much time I gained, but how much of it I had been handing out in thirty-second pieces.
           </p>
         </div>
 
@@ -354,8 +372,7 @@ function EditorMock() {
             AI summary
           </p>
           <p className="mt-2 font-serif text-[0.95rem] leading-relaxed text-ink-soft">
-            A writer spends a week offline and finds the real cost of a phone was attention, given away a little at a
-            time.
+            A writer spends a week offline and finds the real cost of a phone was attention, given away a little at a time.
           </p>
         </div>
       </div>

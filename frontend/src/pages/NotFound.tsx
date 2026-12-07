@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
-import { FileX } from "@phosphor-icons/react";
+import { FileXIcon as FileX } from "@phosphor-icons/react";
 import { PageShell } from "../components/PageShell";
 import { EmptyState } from "../components/EmptyState";
 import { buttonClasses } from "../components/ui/button";

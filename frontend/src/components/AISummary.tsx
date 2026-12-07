@@ -1,26 +1,40 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Sparkle, X } from "@phosphor-icons/react";
+import { SparkleIcon as Sparkle, XIcon as X } from "@phosphor-icons/react";
 import { API_BASE } from "../lib/api";
 import { readToken } from "../lib/session";
 import { tidyPunctuation } from "../lib/content";
 
-type Status = "loading" | "streaming" | "done" | "error";
+/** Only the states that have text carry it, so the skeleton and the error can't show stale text. */
+type Summary = { state: "loading" } | { state: "streaming" | "done"; text: string } | { state: "error"; message: string };
+
+const FALLBACK = "Couldn't create a summary right now.";
+
+/** The `data:` payloads of a server-sent event stream. Events end with a blank line. */
+async function* eventData(body: ReadableStream<Uint8Array>) {
+  const reader = body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    const events = (buffer + value).split("\n\n");
+    buffer = events.pop() ?? ""; // a partial event waits for the next chunk
+    yield* events
+      .map((e) => e.trim())
+      .filter((e) => e.startsWith("data:"))
+      .map((e) => e.slice(5).trim());
+  }
+}
 
 /** Streams an AI summary of a published post (server-sent events). */
 export function AISummary({ postId, onClose }: { postId: string; onClose: () => void }) {
-  const [text, setText] = useState("");
-  const [status, setStatus] = useState<Status>("loading");
-  const [error, setError] = useState("");
+  const [summary, setSummary] = useState<Summary>({ state: "loading" });
   const controllerRef = useRef<AbortController | null>(null);
 
   const run = useCallback(async () => {
     controllerRef.current?.abort();
     const controller = new AbortController();
     controllerRef.current = controller;
-
-    setText("");
-    setError("");
-    setStatus("loading");
+    setSummary({ state: "loading" });
 
     try {
       const token = readToken();
@@ -28,49 +42,36 @@ export function AISummary({ postId, onClose }: { postId: string; onClose: () => 
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(token === null ? {} : { Authorization: `Bearer ${token}` }),
         },
         body: JSON.stringify({ postId }),
         signal: controller.signal,
       });
-
-      if (!response.ok || !response.body) {
-        const data = await response.json().catch(() => null);
-        throw new Error(data?.error || "Couldn't create a summary right now.");
+      if (!response.ok || response.body === null) {
+        const data = (await response.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        throw new Error(data?.error ?? FALLBACK);
       }
 
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-
-        // Events end with a blank line; keep any partial event in the buffer.
-        const events = buffer.split("\n\n");
-        buffer = events.pop() ?? "";
-
-        for (const event of events) {
-          const line = event.trim();
-          if (!line.startsWith("data:")) continue;
-          const payload = line.slice(5).trim();
-          if (payload === "[DONE]") continue;
-
-          const data = JSON.parse(payload) as { content?: string; error?: string };
-          if (data.error) throw new Error(data.error);
-          if (data.content) {
-            setStatus("streaming");
-            setText((current) => current + data.content);
-          }
-        }
+      let text = "";
+      for await (const payload of eventData(response.body)) {
+        if (payload === "[DONE]") break;
+        const data = JSON.parse(payload) as {
+          content?: string;
+          error?: string;
+        };
+        if (data.error !== undefined) throw new Error(data.error);
+        text += data.content ?? "";
+        if (text) setSummary({ state: "streaming", text });
       }
-      setStatus("done");
+      setSummary({ state: "done", text });
     } catch (err) {
-      if (controller.signal.aborted) return;
-      setError(err instanceof Error ? err.message : "Couldn't create a summary right now.");
-      setStatus("error");
+      if (!controller.signal.aborted)
+        setSummary({
+          state: "error",
+          message: err instanceof Error ? err.message : FALLBACK,
+        });
     }
   }, [postId]);
 
@@ -83,7 +84,7 @@ export function AISummary({ postId, onClose }: { postId: string; onClose: () => 
     <section
       aria-label="AI summary"
       aria-live="polite"
-      aria-busy={status === "loading" || status === "streaming"}
+      aria-busy={summary.state === "loading" || summary.state === "streaming"}
       className="relative rounded-lg border border-[#cfe8d7] bg-accent-soft/70 px-6 py-5"
     >
       <div className="flex items-center justify-between gap-3">
@@ -101,7 +102,7 @@ export function AISummary({ postId, onClose }: { postId: string; onClose: () => 
         </button>
       </div>
 
-      {status === "loading" && (
+      {summary.state === "loading" && (
         <div className="mt-4 animate-pulse space-y-2" aria-hidden="true">
           <div className="h-3 w-full rounded-full bg-[#cfe8d7]" />
           <div className="h-3 w-11/12 rounded-full bg-[#cfe8d7]" />
@@ -109,18 +110,18 @@ export function AISummary({ postId, onClose }: { postId: string; onClose: () => 
         </div>
       )}
 
-      {(status === "streaming" || status === "done") && (
+      {(summary.state === "streaming" || summary.state === "done") && (
         <p className="mt-3 font-serif text-[1.0625rem] leading-relaxed text-ink-soft">
-          {tidyPunctuation(text)}
-          {status === "streaming" && (
+          {tidyPunctuation(summary.text)}
+          {summary.state === "streaming" && (
             <span aria-hidden="true" className="ml-0.5 inline-block h-4 w-[3px] animate-pulse bg-accent align-middle" />
           )}
         </p>
       )}
 
-      {status === "error" && (
+      {summary.state === "error" && (
         <div className="mt-3 text-sm text-ink-soft">
-          <p>{error}</p>
+          <p>{summary.message}</p>
           <button
             type="button"
             onClick={() => void run()}
@@ -131,7 +132,9 @@ export function AISummary({ postId, onClose }: { postId: string; onClose: () => 
         </div>
       )}
 
-      {status === "done" && <p className="mt-3 font-mono text-[11px] text-accent/80">Written by AI. It can miss nuance.</p>}
+      {summary.state === "done" && (
+        <p className="mt-3 font-mono text-[11px] text-accent/80">Written by AI. It can miss nuance.</p>
+      )}
     </section>
   );
 }

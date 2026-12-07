@@ -43,3 +43,6 @@ export interface User {
   posts: PostPreview[];
   likedPostIds: string[];
 }
+
+/** Where each role lands after signing in, and where the logo leads. */
+export const HOME_FOR_ROLE = { admin: "/admin-dashboard", user: "/blogs" } as const satisfies Record<User["role"], string>;

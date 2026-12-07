@@ -1,4 +1,4 @@
-import { ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { Icon } from "@phosphor-icons/react";
 import { cn } from "../lib/utils";
 
@@ -19,8 +19,8 @@ export function EmptyState({
     <div className={cn("border-y border-line py-16 text-center", className)}>
       <IconComponent size={28} weight="light" aria-hidden="true" className="mx-auto text-faint" />
       <h2 className="mt-4 font-serif text-2xl font-medium tracking-[-0.01em] text-ink">{title}</h2>
-      {description && <p className="mx-auto mt-2 max-w-sm text-[15px] leading-relaxed text-muted">{description}</p>}
-      {action && <div className="mt-7 flex justify-center">{action}</div>}
+      {description !== undefined && <p className="mx-auto mt-2 max-w-sm text-[15px] leading-relaxed text-muted">{description}</p>}
+      {action !== undefined && <div className="mt-7 flex justify-center">{action}</div>}
     </div>
   );
 }

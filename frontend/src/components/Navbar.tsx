@@ -1,17 +1,25 @@
-import { ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { BookOpenText, Notebook, NotePencil, SignOut, SquaresFour, User } from "@phosphor-icons/react";
+import {
+  BookOpenTextIcon as BookOpenText,
+  NotebookIcon as Notebook,
+  NotePencilIcon as NotePencil,
+  SignOutIcon as SignOut,
+  SquaresFourIcon as SquaresFour,
+  UserIcon as User,
+} from "@phosphor-icons/react";
 import { useAuthStore } from "../store/auth";
 import { Avatar } from "./Avatar";
 import { Logo } from "./Logo";
 import { Menu } from "./ui/Menu";
 import { buttonClasses } from "./ui/button";
 import { cn } from "../lib/utils";
+import { HOME_FOR_ROLE } from "../lib/types";
 
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
   cn(
     "focus-ring rounded-sm py-1 text-sm transition-colors",
-    isActive ? "text-ink underline decoration-accent decoration-2 underline-offset-[10px]" : "text-muted hover:text-ink"
+    isActive ? "text-ink underline decoration-accent decoration-2 underline-offset-[10px]" : "text-muted hover:text-ink",
   );
 
 /**
@@ -23,11 +31,11 @@ export function Navbar({ actions }: { actions?: ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
   const isAdmin = user?.role === "admin";
-  const home = isAdmin ? "/admin-dashboard" : user ? "/blogs" : "/";
+  const home = user ? HOME_FOR_ROLE[user.role] : "/";
 
   const handleLogout = () => {
     logout();
-    navigate("/", { replace: true });
+    void navigate("/", { replace: true });
   };
 
   const signinHref = `/signin?next=${encodeURIComponent(location.pathname + location.search)}`;
@@ -106,7 +114,6 @@ export function Navbar({ actions }: { actions?: ReactNode }) {
           </div>
         </div>
       </header>
-
     </>
   );
 }

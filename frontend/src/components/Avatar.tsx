@@ -34,7 +34,7 @@ export function Avatar({
   className?: string;
 }) {
   const [failed, setFailed] = useState(false);
-  const displayName = name?.trim() || "Anonymous";
+  const displayName = name.trim() || "Anonymous";
 
   if (src && !failed) {
     return (
@@ -55,10 +55,10 @@ export function Avatar({
         "inline-flex shrink-0 items-center justify-center rounded-full font-serif font-semibold leading-none",
         toneFor(displayName),
         SIZES[size],
-        className
+        className,
       )}
     >
-      {displayName[0].toUpperCase()}
+      {displayName.charAt(0).toUpperCase()}
     </span>
   );
 }

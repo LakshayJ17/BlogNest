@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { PencilSimpleLine } from "@phosphor-icons/react";
+import { PencilSimpleLineIcon as PencilSimpleLine } from "@phosphor-icons/react";
 import type { Author, PostPreview } from "../lib/types";
 import { useLike } from "../hooks/useLike";
 import { useAuthStore } from "../store/auth";

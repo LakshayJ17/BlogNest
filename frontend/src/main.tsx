@@ -20,8 +20,11 @@ const app = (
   </HelmetProvider>
 );
 
-createRoot(document.getElementById("root")!).render(
+const root = document.getElementById("root");
+if (!root) throw new Error("index.html is missing #root");
+
+createRoot(root).render(
   <StrictMode>
     {GOOGLE_CLIENT_ID ? <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>{app}</GoogleOAuthProvider> : app}
-  </StrictMode>
+  </StrictMode>,
 );

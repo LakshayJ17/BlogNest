@@ -1,57 +1,27 @@
-import { Router, Request, Response } from "express";
+import { Router, type Request } from "express";
 import { createHash } from "crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { HttpError, parseInput } from "../lib/errors";
 import {
+    AI_LABEL,
     aiPostSchema,
     aiSummarySchema,
-    createPostSchema,
     listPostsQuerySchema,
     MAX_CONTENT_LENGTH,
     MAX_LIST_POSTS,
-    updateDraftSchema,
-    updatePublishedSchema,
+    postSchema,
+    type PostInput,
 } from "../lib/validation";
 import { readingMinutes, sanitizePostHtml, tidyPunctuation, toPlainText, withPreview } from "../lib/html";
-import { AIError, aiEnabled, generateArticle, isContentFlagged, streamSummary } from "../lib/ai";
-import { AuthRequest, optionalAuth, requireAuth } from "../middleware";
-import { aiLimiter, readLimiter, reportLimiter, summaryLimiter, writeLimiters } from "../rate-limiters";
+import { aiEnabled, generateArticle, isContentFlagged, streamSummary } from "../lib/ai";
+import { currentUserId, optionalAuth, requireAuth } from "../middleware";
+import { limits } from "../rate-limiters";
 
 export const blogRouter = Router();
 
-/*
- * Feed pages are kept for a minute. Only the response body is cached, so
- * per-request headers (CORS, rate-limit counters) stay live. The key is built
- * from the validated query, so extra or reordered URL parameters can't create
- * new entries, and the cache never holds more than FEED_CACHE_SIZE pages.
- * Searches aren't cached: their text is endless and rarely repeats.
- */
-const FEED_CACHE_TTL = 60 * 1000;
-const FEED_CACHE_SIZE = 200;
-const feedCache = new Map<string, { body: unknown; at: number }>();
-// Bumped on every change, so a page read before a change can't be stored after it.
-let feedGeneration = 0;
-
-/** Drop cached feed pages so new, edited, or removed posts show up right away. */
-export function invalidateFeed() {
-    feedGeneration++;
-    feedCache.clear();
-}
-
-function cacheFeedPage(key: string, body: unknown) {
-    feedCache.delete(key);
-    feedCache.set(key, { body, at: Date.now() });
-    if (feedCache.size > FEED_CACHE_SIZE) {
-        const oldest = feedCache.keys().next().value;
-        if (oldest !== undefined) feedCache.delete(oldest);
-    }
-}
-
-const publicAuthor = { select: { name: true, avatar: true, bio: true } } as const;
-
 /** Posts anyone can see: published, by an account that isn't suspended. */
-export const publicPost: Prisma.PostWhereInput = { status: "published", author: { suspendedAt: null } };
+export const publicPost = { status: "published", author: { suspendedAt: null } } satisfies Prisma.PostWhereInput;
 
 const listSelect = {
     id: true,
@@ -61,131 +31,45 @@ const listSelect = {
     status: true,
     labels: true,
     authorId: true,
-    author: publicAuthor,
+    author: { select: { name: true, avatar: true, bio: true } },
     _count: { select: { likes: true } },
 } satisfies Prisma.PostSelect;
 
-type Status = "draft" | "published";
-
-/** Sanitize post HTML, check it isn't empty, and moderate it if it's going public. */
-async function prepareContent(title: string, rawContent: string, status: Status): Promise<string> {
-    const content = sanitizePostHtml(rawContent);
-    // Check again after cleaning, which can make text longer ("&" -> "&amp;").
-    if (content.length > MAX_CONTENT_LENGTH) {
-        throw new HttpError(413, "Your post is too long. Try splitting it into two.");
-    }
-    const text = toPlainText(content);
-
-    if (!text && !/<img\s/i.test(content)) {
-        throw new HttpError(400, "Write something before saving.");
-    }
-
+/** Clean, size-check and (when going public) moderate a post, returning what to save. */
+async function postData({ title, content, labels, status }: PostInput) {
+    const clean = sanitizePostHtml(content);
+    if (clean.length > MAX_CONTENT_LENGTH) throw new HttpError(413, "Your post is too long. Try splitting it into two.");
+    const text = toPlainText(clean);
+    if (text === "" && !/<img\s/i.test(clean)) throw new HttpError(400, "Write something before saving.");
     if (status === "published" && (await isContentFlagged(title, text))) {
-        throw new HttpError(
-            422,
-            "This post seems to break our content guidelines, so it wasn't published. Please edit it and try again."
-        );
+        throw new HttpError(422, "This post seems to break our content guidelines, so it wasn't published. Please edit it and try again.");
     }
-    return content;
+    return { title, content: clean, labels, status, isAIGenerated: labels.includes(AI_LABEL) };
 }
 
-async function createPost(req: AuthRequest, res: Response, status: Status) {
-    const { title, content, labels } = parseInput(createPostSchema, req.body);
-    const cleanContent = await prepareContent(title, content, status);
+/** True when the Prisma error is a unique-constraint clash (the row already exists). */
+const isDuplicate = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
 
-    const post = await prisma.post.create({
-        data: {
-            title,
-            content: cleanContent,
-            labels,
-            status,
-            authorId: req.userId!,
-            isAIGenerated: labels.includes("AI Generated"),
-        },
-        select: { id: true },
-    });
-
-    if (status === "published") invalidateFeed();
-    res.status(201).json({ id: post.id, status });
-}
-
-// Create a draft
-blogRouter.post("/draft", requireAuth("user"), writeLimiters, (req: AuthRequest, res: Response) =>
-    createPost(req, res, "draft")
-);
-
-// Create and publish a post
-blogRouter.post("/publish", requireAuth("user"), writeLimiters, (req: AuthRequest, res: Response) =>
-    createPost(req, res, "published")
-);
-
-// Edit a published post
-blogRouter.put("/publish", requireAuth("user"), writeLimiters, async (req: AuthRequest, res: Response) => {
-    const { id, title, content, labels } = parseInput(updatePublishedSchema, req.body);
-
-    const existing = await prisma.post.findFirst({
-        where: { id, authorId: req.userId, status: "published" },
-        select: { id: true },
-    });
-    if (!existing) throw new HttpError(404, "Post not found.");
-
-    const cleanContent = await prepareContent(title, content, "published");
-    await prisma.post.update({
-        where: { id },
-        data: {
-            title,
-            content: cleanContent,
-            ...(labels ? { labels, isAIGenerated: labels.includes("AI Generated") } : {}),
-        },
-    });
-
-    invalidateFeed();
-    res.json({ id, status: "published" });
-});
-
-// Public feed: paginated, searchable, filterable
-blogRouter.get("/bulk", readLimiter, async (req: Request, res: Response) => {
+// Public feed: paginated, searchable, filterable. One extra row says whether there is a next page.
+blogRouter.get("/bulk", limits.read, async (req, res) => {
     const { q, label, sort, page, limit } = parseInput(listPostsQuerySchema, req.query);
-
-    const cacheKey = q ? null : `${label ?? ""}|${sort}|${page}|${limit}`;
-    const cached = cacheKey ? feedCache.get(cacheKey) : undefined;
-    if (cached && Date.now() - cached.at < FEED_CACHE_TTL) {
-        return res.json(cached.body);
-    }
-    const generation = feedGeneration;
-
-    const where: Prisma.PostWhereInput = { ...publicPost };
-    if (q) {
-        where.OR = [
-            { title: { contains: q, mode: "insensitive" } },
-            { content: { contains: q, mode: "insensitive" } },
-        ];
-    }
-    if (label) where.labels = { has: label };
-
-    const orderBy: Prisma.PostOrderByWithRelationInput[] =
-        sort === "popular" ? [{ likes: { _count: "desc" } }, { date: "desc" }] : [{ date: "desc" }];
-
     const rows = await prisma.post.findMany({
-        where,
-        orderBy,
+        where: {
+            ...publicPost,
+            ...(q === undefined ? {} : { OR: [{ title: { contains: q, mode: "insensitive" } }, { content: { contains: q, mode: "insensitive" } }] }),
+            ...(label === undefined ? {} : { labels: { has: label } }),
+        },
+        orderBy: sort === "popular" ? [{ likes: { _count: "desc" } }, { date: "desc" }] : [{ date: "desc" }],
         skip: (page - 1) * limit,
         take: limit + 1,
         select: listSelect,
     });
-
-    const body = {
-        posts: rows.slice(0, limit).map(withPreview),
-        page,
-        hasMore: rows.length > limit,
-    };
-    if (cacheKey && generation === feedGeneration) cacheFeedPage(cacheKey, body);
-    res.json(body);
+    res.json({ posts: rows.slice(0, limit).map(withPreview), page, hasMore: rows.length > limit });
 });
 
-blogRouter.get("/drafts", requireAuth("user"), async (req: AuthRequest, res: Response) => {
+blogRouter.get("/drafts", requireAuth("user"), async (_req, res) => {
     const drafts = await prisma.post.findMany({
-        where: { status: "draft", authorId: req.userId },
+        where: { status: "draft", authorId: currentUserId(res) },
         orderBy: { date: "desc" },
         take: MAX_LIST_POSTS,
         select: listSelect,
@@ -193,222 +77,148 @@ blogRouter.get("/drafts", requireAuth("user"), async (req: AuthRequest, res: Res
     res.json({ drafts: drafts.map(withPreview) });
 });
 
-// Update a draft, optionally publishing it
-blogRouter.patch("/:id", requireAuth("user"), writeLimiters, async (req: AuthRequest, res: Response) => {
-    const id = req.params.id;
-    const { title, content, labels, status } = parseInput(updateDraftSchema, req.body);
+// Create a post, as a draft or published
+blogRouter.post("/", requireAuth("user"), ...limits.write, async (req, res) => {
+    const data = await postData(parseInput(postSchema, req.body));
+    const post = await prisma.post.create({ data: { ...data, authorId: currentUserId(res) }, select: { id: true } });
+    res.status(201).json({ id: post.id, status: data.status });
+});
 
-    const draft = await prisma.post.findFirst({
-        where: { id, authorId: req.userId, status: "draft" },
-        select: { id: true },
+// Edit your own post. Publishing a draft dates it to now, not to when it was started.
+blogRouter.put("/:id", requireAuth("user"), ...limits.write, async (req: Request<{ id: string }>, res) => {
+    const input = parseInput(postSchema, req.body);
+    const post = await prisma.post.findFirst({
+        where: { id: req.params.id, authorId: currentUserId(res), status: { in: ["draft", "published"] } },
+        select: { id: true, status: true },
     });
-    if (!draft) throw new HttpError(404, "Draft not found.");
-
-    const cleanContent = await prepareContent(title, content, status);
+    if (!post) throw new HttpError(404, "Post not found.");
+    const goingPublic = post.status === "draft" && input.status === "published";
     await prisma.post.update({
-        where: { id },
-        data: {
-            title,
-            content: cleanContent,
-            labels,
-            status,
-            isAIGenerated: labels.includes("AI Generated"),
-            // A post's date is when it went public, not when the draft was started.
-            ...(status === "published" ? { date: new Date() } : {}),
-        },
+        where: { id: post.id },
+        data: { ...(await postData(input)), ...(goingPublic ? { date: new Date() } : {}) },
     });
+    res.json({ id: post.id, status: input.status });
+});
 
-    if (status === "published") invalidateFeed();
-    res.json({ id, status });
+// Single post. Drafts are visible only to their author.
+blogRouter.get("/:id", optionalAuth, async (req, res) => {
+    const userId = res.locals.userId;
+    const post = await prisma.post.findFirst({
+        where: {
+            id: req.params.id,
+            OR: userId === undefined ? [publicPost] : [publicPost, { status: "draft", authorId: userId }],
+        },
+        select: { ...listSelect, isAIGenerated: true },
+    });
+    if (!post) throw new HttpError(404, "This post doesn't exist or has been removed.");
+    // Cleaned again on read: older posts were saved before server-side cleaning existed.
+    const content = sanitizePostHtml(post.content);
+    res.json({ post: { ...post, content, readingMinutes: readingMinutes(toPlainText(content)) } });
+});
+
+// Author delete: the post stays in the database with status "deleted".
+blogRouter.delete("/:id", requireAuth("user"), ...limits.write, async (req: Request<{ id: string }>, res) => {
+    const { count } = await prisma.post.updateMany({
+        where: { id: req.params.id, authorId: currentUserId(res), status: { in: ["draft", "published"] } },
+        data: { status: "deleted" },
+    });
+    if (count === 0) throw new HttpError(404, "Post not found.");
+    res.json({ success: true });
+});
+
+/** A public post's id, or a 404. */
+async function findPublicPost(id: string) {
+    const post = await prisma.post.findFirst({ where: { id, ...publicPost }, select: { id: true, authorId: true, content: true } });
+    if (!post) throw new HttpError(404, "Post not found.");
+    return post;
+}
+
+// Like or unlike. A double click can race; the unique (user, post) pair keeps one like either way.
+blogRouter.post("/:id/like", requireAuth("user"), async (req, res) => {
+    const where = { userId: currentUserId(res), postId: (await findPublicPost(req.params.id)).id };
+    const liked = (await prisma.like.deleteMany({ where })).count === 0;
+    if (liked) await prisma.like.create({ data: where }).catch((error: unknown) => {
+        if (!isDuplicate(error)) throw error;
+    });
+    res.json({ liked, likes: await prisma.like.count({ where: { postId: where.postId } }) });
+});
+
+// One report per reader per post. The unique row makes a repeat fail and roll back the count.
+blogRouter.post("/:id/report", requireAuth("user"), limits.report, async (req: Request<{ id: string }>, res) => {
+    const userId = currentUserId(res);
+    const post = await findPublicPost(req.params.id);
+    if (post.authorId === userId) throw new HttpError(400, "You can't report your own post.");
+    await prisma
+        .$transaction([
+            prisma.report.create({ data: { userId, postId: post.id } }),
+            prisma.post.update({ where: { id: post.id }, data: { isReported: true, numberOfReports: { increment: 1 } } }),
+        ])
+        .catch((error: unknown) => {
+            if (!isDuplicate(error)) throw error;
+        });
+    res.json({ reported: true });
 });
 
 // AI: write an article from a title
-blogRouter.post("/ai-post", requireAuth("user"), aiLimiter, async (req: AuthRequest, res: Response) => {
+blogRouter.post("/ai-post", requireAuth("user"), ...limits.ai, async (req, res) => {
     const { title } = parseInput(aiPostSchema, req.body);
-    const html = await generateArticle(title);
-    res.json({ content: sanitizePostHtml(tidyPunctuation(html)) });
+    res.json({ content: sanitizePostHtml(tidyPunctuation(await generateArticle(title))) });
 });
 
-// AI: streamed summary of a published post (by id, so this can't be used as an open AI proxy)
+// AI: streamed summary of a public post. Only the id is accepted, so this can't be used as an open AI proxy.
 const SUMMARY_INPUT_LIMIT = 12_000;
 const SUMMARY_CACHE_SIZE = 200;
 const SUMMARY_CACHE_TTL = 24 * 60 * 60 * 1000;
-const summaryCache = new Map<string, { text: string; at: number }>();
+/** Keyed by post id and a hash of its content, so an edited post gets a new summary. */
+const summaries = new Map<string, { text: string; at: number }>();
 
-function rememberSummary(key: string, text: string) {
-    summaryCache.delete(key);
-    summaryCache.set(key, { text, at: Date.now() });
-    if (summaryCache.size > SUMMARY_CACHE_SIZE) {
-        const oldest = summaryCache.keys().next().value;
-        if (oldest) summaryCache.delete(oldest);
-    }
+function remember(key: string, text: string) {
+    summaries.delete(key);
+    summaries.set(key, { text, at: Date.now() });
+    if (summaries.size > SUMMARY_CACHE_SIZE) summaries.delete(summaries.keys().next().value ?? "");
 }
 
-blogRouter.post("/ai-summary", optionalAuth, summaryLimiter, async (req: AuthRequest, res: Response) => {
-    const { postId } = parseInput(aiSummarySchema, req.body);
+async function* once(text: string) {
+    yield await Promise.resolve(text);
+}
 
-    const post = await prisma.post.findFirst({
-        where: { id: postId, ...publicPost },
-        select: { id: true, content: true },
-    });
-    if (!post) throw new HttpError(404, "Post not found.");
-
+blogRouter.post("/ai-summary", optionalAuth, ...limits.summary, async (req, res) => {
+    const post = await findPublicPost(parseInput(aiSummarySchema, req.body).postId);
     const text = toPlainText(post.content);
-    if (text.length < 300) {
-        throw new HttpError(400, "This post is short enough to read in under a minute.");
-    }
+    if (text.length < 300) throw new HttpError(400, "This post is short enough to read in under a minute.");
 
-    const cacheKey = `${post.id}:${createHash("sha1").update(post.content).digest("hex")}`;
-    const cached = summaryCache.get(cacheKey);
-    const fresh = cached && Date.now() - cached.at < SUMMARY_CACHE_TTL ? cached.text : null;
+    const key = `${post.id}:${createHash("sha1").update(post.content).digest("hex")}`;
+    const hit = summaries.get(key);
+    const cached = hit !== undefined && Date.now() - hit.at < SUMMARY_CACHE_TTL ? hit.text : null;
+    if (cached === null && !aiEnabled) throw new HttpError(503, "AI summaries aren't set up on this server yet.");
 
-    if (!fresh && !aiEnabled) {
-        throw new AIError(503, "AI summaries aren't set up on this server yet.");
-    }
-
-    // If the reader leaves early we keep generating (bounded by max_tokens) so
-    // the summary is cached. Aborting would let someone disconnect after the
-    // first words and have every request billed again.
+    // If the reader leaves we keep generating, so the summary is cached and a
+    // disconnect after the first words can't be used to bill us again and again.
     let readerLeft = false;
     res.on("close", () => {
         readerLeft = true;
     });
+    const send = (data: string) => {
+        if (!readerLeft) res.write(`data: ${data}\n\n`);
+    };
 
     // Pull the first chunk before sending headers, so setup errors (rate limit,
     // provider down) still return a normal JSON error with the right status.
-    const stream = fresh ? null : streamSummary(text.slice(0, SUMMARY_INPUT_LIMIT), new AbortController().signal);
-    const first = stream ? await stream.next() : null;
+    const chunks = cached === null ? streamSummary(text.slice(0, SUMMARY_INPUT_LIMIT)) : once(cached);
+    let next = await chunks.next();
+    res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
 
-    res.writeHead(200, {
-        "Content-Type": "text/event-stream",
-        "Cache-Control": "no-cache",
-        Connection: "keep-alive",
-    });
-    const send = (data: unknown) => {
-        if (!readerLeft) res.write(`data: ${JSON.stringify(data)}\n\n`);
-    };
-
-    if (fresh) {
-        send({ content: fresh });
-    } else if (stream && first) {
-        let full = "";
-        try {
-            if (!first.done) {
-                full += first.value;
-                send({ content: first.value });
-            }
-            for await (const chunk of stream) {
-                full += chunk;
-                send({ content: chunk });
-            }
-            if (full.trim()) rememberSummary(cacheKey, tidyPunctuation(full.trim()));
-        } catch (error) {
-            console.error("[ai] summary stream failed:", error);
-            send({ error: "The summary was interrupted. Please try again." });
-        }
-    }
-
-    if (!readerLeft) {
-        res.write("data: [DONE]\n\n");
-        res.end();
-    }
-});
-
-blogRouter.post("/report/:id", requireAuth("user"), reportLimiter, async (req: AuthRequest, res: Response) => {
-    const id = req.params.id;
-
-    const post = await prisma.post.findFirst({
-        where: { id, ...publicPost },
-        select: { authorId: true },
-    });
-    if (!post) throw new HttpError(404, "Post not found.");
-    if (post.authorId === req.userId) throw new HttpError(400, "You can't report your own post.");
-
-    // Count each reader once per post. The unique (userId, postId) row makes a
-    // repeat report fail and roll back, so the count can't be inflated.
+    let full = "";
     try {
-        await prisma.$transaction([
-            prisma.report.create({ data: { userId: req.userId!, postId: id } }),
-            prisma.post.update({
-                where: { id },
-                data: { isReported: true, numberOfReports: { increment: 1 } },
-            }),
-        ]);
+        for (; next.done !== true; next = await chunks.next()) {
+            full += next.value;
+            send(JSON.stringify({ content: next.value }));
+        }
+        if (full.trim() !== "") remember(key, full.trim());
     } catch (error) {
-        if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) {
-            throw error;
-        }
-        // Already reported by this reader: nothing more to do.
+        console.error("[ai] summary stream failed:", error);
+        send(JSON.stringify({ error: "The summary was interrupted. Please try again." }));
     }
-
-    res.json({ reported: true });
-});
-
-// Single post. Drafts are visible only to their author.
-blogRouter.get("/:id", optionalAuth, async (req: AuthRequest, res: Response) => {
-    const visibility: Prisma.PostWhereInput[] = [publicPost];
-    if (req.userId) visibility.push({ status: "draft", authorId: req.userId });
-
-    const post = await prisma.post.findFirst({
-        where: { id: req.params.id, OR: visibility },
-        select: { ...listSelect, isAIGenerated: true },
-    });
-    if (!post) throw new HttpError(404, "This post doesn't exist or has been removed.");
-
-    // Older posts were saved before server-side sanitizing existed.
-    const content = sanitizePostHtml(post.content);
-    res.json({
-        post: { ...post, content, readingMinutes: readingMinutes(toPlainText(content)) },
-    });
-});
-
-blogRouter.delete("/:id", requireAuth("user"), writeLimiters, async (req: AuthRequest, res: Response) => {
-    const post = await prisma.post.findFirst({
-        where: { id: req.params.id, authorId: req.userId, status: { in: ["draft", "published"] } },
-        select: { id: true, status: true },
-    });
-    if (!post) throw new HttpError(404, "Post not found.");
-
-    await prisma.post.update({ where: { id: post.id }, data: { status: "deleted" } });
-
-    // Drafts never appear in the feed, so only clear the cache for public posts.
-    if (post.status === "published") invalidateFeed();
-    res.json({ success: true });
-});
-
-// Like or unlike a post
-blogRouter.post("/:id/like", requireAuth("user"), async (req: AuthRequest, res: Response) => {
-    const userId = req.userId!;
-    const postId = req.params.id;
-
-    const post = await prisma.post.findFirst({
-        where: { id: postId, ...publicPost },
-        select: { id: true },
-    });
-    if (!post) throw new HttpError(404, "Post not found.");
-
-    const removed = await prisma.like.deleteMany({ where: { userId, postId } });
-    let liked = false;
-    if (removed.count === 0) {
-        try {
-            await prisma.like.create({ data: { userId, postId } });
-        } catch (error) {
-            // A double click can race; the like exists either way.
-            if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) {
-                throw error;
-            }
-        }
-        liked = true;
-    }
-
-    const likes = await prisma.like.count({ where: { postId } });
-    res.json({ liked, likes });
-});
-
-blogRouter.get("/:id/liked", requireAuth("user"), async (req: AuthRequest, res: Response) => {
-    const like = await prisma.like.findUnique({
-        where: { userId_postId: { userId: req.userId!, postId: req.params.id } },
-        select: { id: true },
-    });
-    res.json({ liked: Boolean(like) });
+    send("[DONE]");
+    res.end();
 });
