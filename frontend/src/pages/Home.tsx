@@ -38,6 +38,14 @@ const EDITOR_POINTS = [
   "A first draft from your title, written by AI, ready to rewrite",
   "A short AI summary readers can open on any long story",
   "Drafts that stay private until you publish",
+  "A profile that tracks your stories, drafts, and the likes they get",
+];
+
+const READER_POINTS = [
+  { title: "Search", text: "Find any story by a word in its title or text." },
+  { title: "Sort and filter", text: "See the latest or the most liked, in one topic or all six." },
+  { title: "Summarize", text: "Open a short AI summary before you commit to a long read." },
+  { title: "Like and share", text: "Like what you enjoy, and share it to X, LinkedIn, Facebook, WhatsApp, or a copied link." },
 ];
 
 const FAQS = [
@@ -59,7 +67,7 @@ const FAQS = [
   },
   {
     q: "How are stories moderated?",
-    a: "Signed-in readers can report a story. A moderator reviews every report and either keeps the story or takes it down.",
+    a: "Every story gets an automatic check before it goes public. After that, signed-in readers can report a story, and a moderator reviews every report and either keeps the story or takes it down.",
   },
 ];
 
@@ -232,6 +240,31 @@ export default function Home() {
               <div className="lg:col-span-7" aria-hidden="true">
                 <EditorMock />
               </div>
+            </div>
+          </section>
+
+          {/* What readers can do */}
+          <section aria-labelledby="readers-heading" className="border-t border-line">
+            <div className="mx-auto max-w-6xl px-5 py-20 sm:px-8 lg:py-24">
+              <p className="kicker">For readers</p>
+              <h2
+                id="readers-heading"
+                className="mt-3 max-w-2xl font-serif text-4xl font-normal leading-[1.08] tracking-[-0.025em] text-ink sm:text-5xl"
+              >
+                Find a good story, then pass it on
+              </h2>
+              <dl className="mt-12 grid gap-x-10 gap-y-8 sm:grid-cols-2 lg:grid-cols-4">
+                {READER_POINTS.map((point) => (
+                  <div key={point.title} className="border-t-2 border-accent pt-4">
+                    <dt className="font-serif text-xl text-ink">{point.title}</dt>
+                    <dd className="mt-2 text-[15px] leading-relaxed text-muted">{point.text}</dd>
+                  </div>
+                ))}
+              </dl>
+              <Link to="/blogs" className={buttonClasses({ variant: "secondary", size: "lg", className: "mt-12" })}>
+                Explore stories
+                <ArrowRight size={17} aria-hidden="true" />
+              </Link>
             </div>
           </section>
 
