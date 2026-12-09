@@ -73,7 +73,7 @@ export const Auth = ({ type }: { type: AuthType }) => {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const next = safeRedirectPath(params.get("next"));
-  const { user, setToken, fetchUserData } = useAuthStore();
+  const { user, markSignedIn, fetchUserData } = useAuthStore();
 
   const [form, setForm] = useState({ name: "", email: "", password: "" });
   const [showPassword, setShowPassword] = useState(false);
@@ -93,12 +93,16 @@ export const Auth = ({ type }: { type: AuthType }) => {
     setError("");
   };
 
-  /** Exchange credentials for a session. The effect above redirects once the user loads. */
-  const signIn = async (kind: "form" | "google", request: () => Promise<{ data: { jwt: string } }>, fallback?: string) => {
+  /**
+   * Exchange credentials for a session. The API sets it as an httpOnly cookie, so nothing
+   * here touches a token. The effect above redirects once the user loads.
+   */
+  const signIn = async (kind: "form" | "google", request: () => Promise<unknown>, fallback?: string) => {
     setBusy(kind);
     setError("");
     try {
-      setToken((await request()).data.jwt);
+      await request();
+      markSignedIn();
       await fetchUserData();
     } catch (err) {
       setError(getErrorMessage(err, fallback));
@@ -121,7 +125,7 @@ export const Auth = ({ type }: { type: AuthType }) => {
     }
     const credentials = isSignup ? form : { email: form.email, password: form.password };
     const body = CAPTCHA_ENABLED ? { ...credentials, captchaToken } : credentials;
-    void signIn("form", () => api.post<{ jwt: string }>(`/user/${type}`, body));
+    void signIn("form", () => api.post(`/user/${type}`, body));
   };
 
   const handleGoogle = (credential: string | undefined) => {
@@ -131,7 +135,7 @@ export const Auth = ({ type }: { type: AuthType }) => {
     }
     void signIn(
       "google",
-      () => api.post<{ jwt: string }>("/user/google-auth", { credential }),
+      () => api.post("/user/google-auth", { credential }),
       "Google sign-in failed. Please try again.",
     );
   };

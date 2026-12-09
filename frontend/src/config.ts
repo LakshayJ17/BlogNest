@@ -1,6 +1,6 @@
 export const BACKEND_URL: string =
   import.meta.env.VITE_BACKEND_URL ||
-  (import.meta.env.DEV ? "http://localhost:8787" : "https://blognest-backend-yxsq.onrender.com");
+  (import.meta.env.DEV ? "http://localhost:8787" : "https://api.blognest.bylakshayjain.online");
 
 export const SITE_URL = "https://blognest.bylakshayjain.online";
 /** Default image for link previews (1200 x 630). */

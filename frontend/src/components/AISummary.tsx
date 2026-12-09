@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SparkleIcon as Sparkle, XIcon as X } from "@phosphor-icons/react";
-import { API_BASE } from "../lib/api";
-import { readToken } from "../lib/session";
+import { API_BASE, legacyAuthHeader } from "../lib/api";
 import { tidyPunctuation } from "../lib/content";
 
 /** Only the states that have text carry it, so the skeleton and the error can't show stale text. */
@@ -37,13 +36,11 @@ export function AISummary({ postId, onClose }: { postId: string; onClose: () => 
     setSummary({ state: "loading" });
 
     try {
-      const token = readToken();
       const response = await fetch(`${API_BASE}/blog/ai-summary`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token === null ? {} : { Authorization: `Bearer ${token}` }),
-        },
+        // The session cookie identifies signed-in readers for their own summary limit.
+        credentials: "include",
+        headers: { "Content-Type": "application/json", ...legacyAuthHeader() },
         body: JSON.stringify({ postId }),
         signal: controller.signal,
       });

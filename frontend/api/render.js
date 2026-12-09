@@ -11,7 +11,7 @@ import {
   storyPage,
 } from "../server/seo.js";
 
-const API = `${(process.env.VITE_BACKEND_URL || "https://blognest-backend-yxsq.onrender.com").replace(/\/+$/, "")}/api/v1`;
+const API = `${(process.env.VITE_BACKEND_URL || "https://api.blognest.bylakshayjain.online").replace(/\/+$/, "")}/api/v1`;
 
 // Crawlers get more time to wait for a sleeping backend; people get the app quickly.
 const BOT = /bot|crawl|spider|slurp|facebookexternalhit|embedly|preview|whatsapp|telegram|discord|slack|linkedin|pinterest|gpt|claude|perplexity|bytespider|applebot|google-extended/i;

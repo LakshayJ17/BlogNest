@@ -67,11 +67,11 @@ function RouteErrorBoundary({ children }: { children: ReactNode }) {
 }
 
 function App() {
-  const { token, user, isLoading, fetchUserData } = useAuthStore();
+  const { signedIn, user, isLoading, fetchUserData } = useAuthStore();
 
   useEffect(() => {
-    if (token) void fetchUserData();
-  }, [token, fetchUserData]);
+    if (signedIn) void fetchUserData();
+  }, [signedIn, fetchUserData]);
 
   // Block only the first load. Later refreshes keep the page mounted.
   if (isLoading && !user) return <FullPageLoader />;

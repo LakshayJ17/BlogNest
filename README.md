@@ -74,7 +74,7 @@ Both apps use typescript-eslint's strict type-checked rules, plus exhaustive `sw
 
 - Post HTML is sanitized when saved (server) and again when shown (browser), so scripts in posts never run.
 - Google sign-in tokens are verified with Google on the server.
-- Login tokens expire after 7 days by default, and every API route is rate limited.
+- Sessions live in an httpOnly, Secure, SameSite cookie that page scripts can't read, and expire after 7 days by default. Writes must come from the site's own origin (CSRF protection), and every API route is rate limited.
 - AI endpoints require a post ID or a signed-in user, so they can't be used as an open AI proxy.
 
 Never commit `.env` files. If a secret is ever committed, rotate it, because removing the file later doesn't remove it from git history.

@@ -1,41 +1,49 @@
 import { create } from "zustand";
 import { toast } from "react-toastify";
 import { api, isStatus, onUnauthorized } from "../lib/api";
-import { clearToken, readToken, writeToken } from "../lib/session";
+import { clearLegacyToken, hasSessionHint, setSessionHint } from "../lib/session";
 import type { User } from "../lib/types";
 
 interface AuthState {
-  token: string | null;
+  /**
+   * Whether this browser probably has a session. The session itself is an httpOnly cookie
+   * that JavaScript can't read; `user` being set is what proves it is valid.
+   */
+  signedIn: boolean;
   user: User | null;
   /** True while the signed-in user's profile is loading. */
   isLoading: boolean;
-  setToken: (token: string) => void;
+  /** Call after the API has set the session cookie (sign-in, sign-up, Google). */
+  markSignedIn: () => void;
   logout: () => void;
   fetchUserData: () => Promise<void>;
   setLiked: (postId: string, liked: boolean) => void;
 }
 
-const initialToken = readToken();
+const initialSignedIn = hasSessionHint();
 
 export const useAuthStore = create<AuthState>((set, get) => ({
-  token: initialToken,
+  signedIn: initialSignedIn,
   user: null,
-  // Start in the loading state when a token exists, so guarded routes don't
-  // redirect before we know who the user is.
-  isLoading: Boolean(initialToken),
+  // Start in the loading state when a session probably exists, so guarded routes
+  // don't redirect before we know who the user is.
+  isLoading: initialSignedIn,
 
-  setToken: (token) => {
-    writeToken(token);
-    set({ token });
+  markSignedIn: () => {
+    setSessionHint(true);
+    set({ signedIn: true });
   },
 
   logout: () => {
-    clearToken();
-    set({ token: null, user: null, isLoading: false });
+    // Only the server can clear an httpOnly cookie. Sign out here at once either way.
+    void api.post("/user/logout").catch(() => undefined);
+    clearLegacyToken();
+    setSessionHint(false);
+    set({ signedIn: false, user: null, isLoading: false });
   },
 
   fetchUserData: async () => {
-    if (!get().token) {
+    if (!get().signedIn) {
       set({ isLoading: false });
       return;
     }
@@ -43,6 +51,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ isLoading: true });
     try {
       const { data } = await api.get<User>("/user/me");
+      // The session is in the cookie now (GET /me moves an old token there), so drop the old copy
+      // and keep the hint, so the next page load knows to ask for the profile.
+      clearLegacyToken();
+      setSessionHint(true);
       set({ user: data });
     } catch (error) {
       if (isStatus(error, 401) || isStatus(error, 403) || isStatus(error, 404)) {
@@ -69,8 +81,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 }));
 
 onUnauthorized((reason) => {
-  const { token, logout } = useAuthStore.getState();
-  if (!token) return;
+  const { signedIn, logout } = useAuthStore.getState();
+  if (!signedIn) return;
   logout();
   if (reason === "suspended") {
     toast.error("This account has been suspended.", { toastId: "account-suspended" });
