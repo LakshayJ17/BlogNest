@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, type Response } from "express";
 import bcrypt from "bcryptjs";
 import { OAuth2Client, type TokenPayload } from "google-auth-library";
 import type { User } from "@prisma/client";
@@ -9,7 +9,7 @@ import { verifyCaptcha } from "../lib/captcha";
 import { clientIp } from "../lib/client-ip";
 import { googleAuthSchema, MAX_LIST_POSTS, signinSchema, signupSchema } from "../lib/validation";
 import { withPreview } from "../lib/html";
-import { currentUserId, requireAuth, signToken, SUSPENDED_MESSAGE } from "../middleware";
+import { currentUserId, endSession, requireAuth, setSessionCookie, startSession, SUSPENDED_MESSAGE } from "../middleware";
 import { limits } from "../rate-limiters";
 
 export const userRouter = Router();
@@ -33,10 +33,14 @@ async function findUserByEmail(email: string): Promise<User | null> {
     return id === undefined ? null : prisma.user.findUnique({ where: { id } });
 }
 
-/** The session response, unless the account is suspended. */
-function session(user: User) {
+/**
+ * Sign the user in with an httpOnly cookie, unless the account is suspended. The token is
+ * also returned while browser tabs from before the cookie switch are still open; remove
+ * `jwt` together with Bearer support in middleware.ts.
+ */
+function session(res: Response, user: User) {
     if (user.suspendedAt) throw new HttpError(403, SUSPENDED_MESSAGE);
-    return { jwt: signToken(user.id), role: user.role };
+    return { jwt: startSession(res, user.id), role: user.role };
 }
 
 userRouter.post("/signup", limits.signup, async (req, res) => {
@@ -46,7 +50,7 @@ userRouter.post("/signup", limits.signup, async (req, res) => {
 
     const hashedPassword = await bcrypt.hash(password, BCRYPT_ROUNDS);
     const user = await prisma.user.create({ data: { name: name || "Anonymous", email, hashedPassword } });
-    res.status(201).json(session(user));
+    res.status(201).json(session(res, user));
 });
 
 userRouter.post("/signin", limits.signin, async (req, res) => {
@@ -59,7 +63,7 @@ userRouter.post("/signin", limits.signin, async (req, res) => {
     // One message for every failure, so the response never reveals which emails have accounts.
     // Suspension is checked only after the password matched, for the same reason.
     if (!user?.hashedPassword || !matches) throw new HttpError(401, "Incorrect email or password.");
-    res.json(session(user));
+    res.json(session(res, user));
 });
 
 /**
@@ -100,10 +104,20 @@ userRouter.post("/google-auth", limits.signin, async (req, res) => {
     if (payload?.email === undefined || payload.email_verified !== true) {
         throw new HttpError(401, "Your Google account email isn't verified.");
     }
-    res.json(session(await googleUser({ ...payload, email: payload.email })));
+    res.json(session(res, await googleUser({ ...payload, email: payload.email })));
+});
+
+// Signing out clears the cookie. JavaScript can't, because it is httpOnly.
+userRouter.post("/logout", (_req, res) => {
+    endSession(res);
+    res.json({ success: true });
 });
 
 userRouter.get("/me", requireAuth(), async (_req, res) => {
+    // A browser still using a Bearer token from before the cookie switch gets the same
+    // session as a cookie, so it can stop keeping the token in localStorage.
+    const { session: current } = res.locals;
+    if (current?.via === "bearer") setSessionCookie(res, current.token, current.expiresAt);
     const user = await prisma.user.findUnique({
         where: { id: currentUserId(res) },
         select: {

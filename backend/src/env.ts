@@ -58,6 +58,11 @@ export const env = {
               // moves to 5174, 5175... when 5173 is taken by another project.
               ...(isProduction ? [] : [/^http:\/\/localhost:\d+$/]),
           ],
+    // The session cookie. In production the "__Host-" prefix makes browsers refuse it unless it
+    // is Secure, has no Domain and covers the whole host, so other subdomains of the site can
+    // never set or read it. Local dev runs on plain http, which can't hold a Secure cookie.
+    sessionCookie: isProduction ? "__Host-session" : "session",
+    secureCookies: isProduction,
     trustProxy: /^\d+$/.test(trustProxyRaw) ? Number(trustProxyRaw) : trustProxyRaw,
     // Header with the visitor's real IP, for rate limits, set by a proxy that replaces any
     // value the visitor sends. Every request to Render passes through Cloudflare, which sets

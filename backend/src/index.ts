@@ -8,6 +8,7 @@ import { blogRouter } from "./routes/blog";
 import { adminRouter } from "./routes/admin";
 import { HttpError } from "./lib/errors";
 import { limits } from "./rate-limiters";
+import { sameOriginWrites } from "./middleware";
 const app = express();
 
 // Render runs the app behind a proxy (TRUST_PROXY). On Render the visitor's real
@@ -19,6 +20,8 @@ app.use(
         origin: env.corsOrigins,
         methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
         allowedHeaders: ["Content-Type", "Authorization"],
+        // Lets the browser send the session cookie. Safe only because origin is an exact list.
+        credentials: true,
         maxAge: 600,
     })
 );
@@ -29,6 +32,7 @@ app.get("/health", (_req, res) => {
 });
 
 app.use("/api", limits.api);
+app.use("/api", sameOriginWrites);
 app.use("/api/v1/user", userRouter);
 app.use("/api/v1/blog", blogRouter);
 app.use("/api/v1/admin", adminRouter);
