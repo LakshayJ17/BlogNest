@@ -54,8 +54,9 @@ export const env = {
         : [
               "https://blognest-project.vercel.app",
               "https://blognest.bylakshayjain.online",
-              // The local dev site is only trusted when running locally.
-              ...(isProduction ? [] : ["http://localhost:5173"]),
+              // Local dev sites are only trusted when running locally. Any port, because Vite
+              // moves to 5174, 5175... when 5173 is taken by another project.
+              ...(isProduction ? [] : [/^http:\/\/localhost:\d+$/]),
           ],
     trustProxy: /^\d+$/.test(trustProxyRaw) ? Number(trustProxyRaw) : trustProxyRaw,
     // Header with the visitor's real IP, for rate limits, set by a proxy that replaces any
