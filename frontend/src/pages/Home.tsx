@@ -50,18 +50,6 @@ const READER_POINTS = [
   { title: "Like and share", text: "Like what you enjoy, and share it to X, LinkedIn, Facebook, WhatsApp, or a copied link." },
 ];
 
-const TOUR_TRANSCRIPT = [
-  "Staring at a blank page when you actually have something to share is completely exhausting.",
-  "That is why BlogNest gives independent writers and curious readers a quiet space built specifically for publishing and discovery.",
-  "Sign in with Email or Google, type your article title, and let AI generate an optional first draft right away.",
-  "Then polish your text using rich formatting tools like code snippets, quotes, and media to make your post look great.",
-  "Whether you write on your laptop or browse on the go, your personal profile keeps track of all your published articles, drafts, and likes.",
-  "Readers can easily explore topics that interest them, spanning everything from technology and music to space and hobbies.",
-  "And whenever readers land on a long article, they can generate an instant one-click AI summary to get the main idea.",
-  "Because no account is required to read, anyone can drop in, digest your thoughts, and appreciate your published work.",
-  "Give your writing a clean home and start writing on BlogNest today.",
-];
-
 const FAQS = [
   {
     q: "Do I need an account to read?",
@@ -210,17 +198,6 @@ export default function Home() {
                   className="block aspect-video h-auto w-full"
                 />
               </div>
-              <details className="group mt-5">
-                <summary className="focus-ring inline-flex cursor-pointer list-none items-center gap-2 text-sm text-muted hover:text-ink [&::-webkit-details-marker]:hidden">
-                  <Plus size={14} aria-hidden="true" className="transition-transform duration-300 group-open:rotate-45" />
-                  Read the transcript
-                </summary>
-                <div className="mt-4 max-w-3xl space-y-3 text-[15px] leading-relaxed text-ink-soft">
-                  {TOUR_TRANSCRIPT.map((line) => (
-                    <p key={line}>{line}</p>
-                  ))}
-                </div>
-              </details>
             </div>
           </section>
 
