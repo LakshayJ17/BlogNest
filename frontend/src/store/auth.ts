@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { toast } from "react-toastify";
 import { api, isStatus, onUnauthorized } from "../lib/api";
-import { clearLegacyToken, hasSessionHint, setSessionHint } from "../lib/session";
+import { hasSessionHint, setSessionHint } from "../lib/session";
 import type { User } from "../lib/types";
 
 interface AuthState {
@@ -37,7 +37,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   logout: () => {
     // Only the server can clear an httpOnly cookie. Sign out here at once either way.
     void api.post("/user/logout").catch(() => undefined);
-    clearLegacyToken();
     setSessionHint(false);
     set({ signedIn: false, user: null, isLoading: false });
   },
@@ -51,9 +50,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ isLoading: true });
     try {
       const { data } = await api.get<User>("/user/me");
-      // The session is in the cookie now (GET /me moves an old token there), so drop the old copy
-      // and keep the hint, so the next page load knows to ask for the profile.
-      clearLegacyToken();
+      // Keep the hint, so the next page load knows to ask for the profile.
       setSessionHint(true);
       set({ user: data });
     } catch (error) {

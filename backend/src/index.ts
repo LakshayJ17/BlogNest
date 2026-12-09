@@ -19,7 +19,7 @@ app.use(
     cors({
         origin: env.corsOrigins,
         methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allowedHeaders: ["Content-Type", "Authorization"],
+        allowedHeaders: ["Content-Type"],
         // Lets the browser send the session cookie. Safe only because origin is an exact list.
         credentials: true,
         maxAge: 600,

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SparkleIcon as Sparkle, XIcon as X } from "@phosphor-icons/react";
-import { API_BASE, legacyAuthHeader } from "../lib/api";
+import { API_BASE } from "../lib/api";
 import { tidyPunctuation } from "../lib/content";
 
 /** Only the states that have text carry it, so the skeleton and the error can't show stale text. */
@@ -40,7 +40,7 @@ export function AISummary({ postId, onClose }: { postId: string; onClose: () => 
         method: "POST",
         // The session cookie identifies signed-in readers for their own summary limit.
         credentials: "include",
-        headers: { "Content-Type": "application/json", ...legacyAuthHeader() },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ postId }),
         signal: controller.signal,
       });

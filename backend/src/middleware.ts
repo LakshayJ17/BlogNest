@@ -9,16 +9,7 @@ declare module "express-serve-static-core" {
     interface Locals {
         /** Set by requireAuth, or by optionalAuth when a valid session is sent. */
         userId?: string;
-        /** The session that signed this request in, so /me can move a Bearer session into a cookie. */
-        session?: Session;
     }
-}
-
-interface Session {
-    userId: string;
-    token: string;
-    expiresAt: Date;
-    via: "cookie" | "bearer";
 }
 
 export const SUSPENDED_MESSAGE = "This account has been suspended.";
@@ -42,20 +33,17 @@ function readCookie(req: Request<unknown>, name: string): string | undefined {
 }
 
 /**
- * The session in this request, or null. The httpOnly cookie is the normal way in. A Bearer
- * header is still accepted while browsers that signed in before the cookie switch move over
- * (GET /me converts them); it can be removed once those 7-day tokens have expired.
- * Tokens without an expiry (from the old backend) are refused.
+ * The user id in this request's session cookie, or null. Only the httpOnly cookie is accepted,
+ * never a header, so page scripts never hold the token. Tokens without an expiry are refused.
  */
-function readSession(req: Request<unknown>): Session | null {
-    const cookie = readCookie(req, env.sessionCookie);
-    const bearer = /^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1];
-    const token = cookie ?? bearer;
+function readSession(req: Request<unknown>): string | null {
+    const token = readCookie(req, env.sessionCookie);
     if (token === undefined) return null;
     try {
         const payload = jwt.verify(token, env.jwtSecret, { algorithms: ["HS256"], maxAge: env.jwtExpiresIn });
-        if (typeof payload !== "object" || typeof payload.id !== "string" || typeof payload.exp !== "number") return null;
-        return { userId: payload.id, token, expiresAt: new Date(payload.exp * 1000), via: cookie === undefined ? "bearer" : "cookie" };
+        return typeof payload === "object" && typeof payload.id === "string" && typeof payload.exp === "number"
+            ? payload.id
+            : null;
     } catch {
         return null;
     }
@@ -63,17 +51,11 @@ function readSession(req: Request<unknown>): Session | null {
 
 const cookieOptions = () => ({ httpOnly: true, secure: env.secureCookies, sameSite: "lax" as const, path: "/" });
 
-/** Store a session in the httpOnly cookie. It expires exactly when the token inside does. */
-export function setSessionCookie(res: Response, token: string, expiresAt: Date) {
-    res.cookie(env.sessionCookie, token, { ...cookieOptions(), expires: expiresAt });
-}
-
-/** Sign a user in: a new token, stored in the cookie. */
+/** Sign a user in: a new token in the httpOnly cookie, which expires exactly when the token does. */
 export function startSession(res: Response, userId: string) {
     const token = signToken(userId);
-    const payload = jwt.decode(token) as { exp: number };
-    setSessionCookie(res, token, new Date(payload.exp * 1000));
-    return token;
+    const { exp } = jwt.decode(token) as { exp: number };
+    res.cookie(env.sessionCookie, token, { ...cookieOptions(), expires: new Date(exp * 1000) });
 }
 
 export function endSession(res: Response) {
@@ -108,22 +90,21 @@ export function sameOriginWrites(req: Request, _res: Response, next: NextFunctio
  */
 export function requireAuth(role?: Role) {
     return async <P>(req: Request<P>, res: Response, next: NextFunction) => {
-        const session = readSession(req);
-        if (session === null) throw new HttpError(401, "Please sign in to continue.");
-        const user = await prisma.user.findUnique({ where: { id: session.userId }, select: { role: true, suspendedAt: true } });
+        const id = readSession(req);
+        if (id === null) throw new HttpError(401, "Please sign in to continue.");
+        const user = await prisma.user.findUnique({ where: { id }, select: { role: true, suspendedAt: true } });
         if (!user) throw new HttpError(401, "Your session has expired. Please sign in again.");
         // A 401 signs the browser out, so a suspended account loses open sessions too.
         if (user.suspendedAt) throw new HttpError(401, SUSPENDED_MESSAGE, "account_suspended");
         if (role !== undefined && user.role !== role) throw new HttpError(403, "You don't have permission to do that.");
-        res.locals.userId = session.userId;
-        res.locals.session = session;
+        res.locals.userId = id;
         next();
     };
 }
 
 /** Note who is signing in when a valid session is sent, without requiring one. */
 export function optionalAuth<P>(req: Request<P>, res: Response, next: NextFunction) {
-    res.locals.userId = readSession(req)?.userId;
+    res.locals.userId = readSession(req) ?? undefined;
     next();
 }
 

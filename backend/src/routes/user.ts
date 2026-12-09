@@ -9,7 +9,7 @@ import { verifyCaptcha } from "../lib/captcha";
 import { clientIp } from "../lib/client-ip";
 import { googleAuthSchema, MAX_LIST_POSTS, signinSchema, signupSchema } from "../lib/validation";
 import { withPreview } from "../lib/html";
-import { currentUserId, endSession, requireAuth, setSessionCookie, startSession, SUSPENDED_MESSAGE } from "../middleware";
+import { currentUserId, endSession, requireAuth, startSession, SUSPENDED_MESSAGE } from "../middleware";
 import { limits } from "../rate-limiters";
 
 export const userRouter = Router();
@@ -33,14 +33,11 @@ async function findUserByEmail(email: string): Promise<User | null> {
     return id === undefined ? null : prisma.user.findUnique({ where: { id } });
 }
 
-/**
- * Sign the user in with an httpOnly cookie, unless the account is suspended. The token is
- * also returned while browser tabs from before the cookie switch are still open; remove
- * `jwt` together with Bearer support in middleware.ts.
- */
+/** Sign the user in with the httpOnly session cookie, unless the account is suspended. */
 function session(res: Response, user: User) {
     if (user.suspendedAt) throw new HttpError(403, SUSPENDED_MESSAGE);
-    return { jwt: startSession(res, user.id), role: user.role };
+    startSession(res, user.id);
+    return { role: user.role };
 }
 
 userRouter.post("/signup", limits.signup, async (req, res) => {
@@ -114,10 +111,6 @@ userRouter.post("/logout", (_req, res) => {
 });
 
 userRouter.get("/me", requireAuth(), async (_req, res) => {
-    // A browser still using a Bearer token from before the cookie switch gets the same
-    // session as a cookie, so it can stop keeping the token in localStorage.
-    const { session: current } = res.locals;
-    if (current?.via === "bearer") setSessionCookie(res, current.token, current.expiresAt);
     const user = await prisma.user.findUnique({
         where: { id: currentUserId(res) },
         select: {

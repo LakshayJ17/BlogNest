@@ -1,6 +1,6 @@
 import axios from "axios";
 import { BACKEND_URL } from "../config";
-import { hasSessionHint, readLegacyToken } from "./session";
+import { hasSessionHint } from "./session";
 
 export const API_BASE = `${BACKEND_URL}/api/v1`;
 
@@ -10,17 +10,6 @@ export const api = axios.create({
   timeout: 60_000,
   // Send the httpOnly session cookie. The API is on a subdomain of this site, so it counts as same-site.
   withCredentials: true,
-});
-
-/** Headers for a browser still holding a pre-cookie token, until GET /me moves it into the cookie. */
-export function legacyAuthHeader(): Record<string, string> {
-  const token = readLegacyToken();
-  return token === null ? {} : { Authorization: `Bearer ${token}` };
-}
-
-api.interceptors.request.use((config) => {
-  Object.assign(config.headers, legacyAuthHeader());
-  return config;
 });
 
 export type SignOutReason = "expired" | "suspended";
