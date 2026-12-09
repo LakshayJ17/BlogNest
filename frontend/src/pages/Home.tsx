@@ -17,6 +17,8 @@ import { BlogCard, StoryRow } from "../components/BlogCard";
 import { BlogSkeleton } from "../components/BlogSkeleton";
 import { buttonClasses, textLink } from "../components/ui/button";
 import { SHARE_IMAGE, SITE_URL } from "../config";
+import tourVideo from "../assets/blognest-tour.mp4";
+import tourPoster from "../assets/blognest-tour-poster.jpg";
 
 const FACTS = [
   { label: "Reading", value: "No account needed" },
@@ -46,6 +48,17 @@ const READER_POINTS = [
   { title: "Sort and filter", text: "See the latest or the most liked, in one topic or all six." },
   { title: "Summarize", text: "Open a short AI summary before you commit to a long read." },
   { title: "Like and share", text: "Like what you enjoy, and share it to X, LinkedIn, Facebook, WhatsApp, or a copied link." },
+];
+
+const TOUR_TRANSCRIPT = [
+  "Writing blog posts from scratch is hard, and reading long articles takes way too much of your day.",
+  "BlogNest is a quiet publishing platform designed to bring writers and readers together without any of the usual clutter.",
+  "You can easily browse stories across six different topics like technology, music, sports, space, entertainment, and hobbies.",
+  "Signing in lets you open a clean editor that supports headings, quotes, lists, links, images, and code blocks for formatting.",
+  "When you are stuck staring at a blank page, you can instantly generate a complete first draft directly from your title using AI.",
+  "Readers who visit your published work do not even need an account, and they can open a short AI summary on long stories in just one click.",
+  "You can easily check in on your writing or catch up on reading from any device, whether you are at your desk or on the go.",
+  "Join the platform today and share your next story with writers and readers who value a streamlined experience.",
 ];
 
 const FAQS = [
@@ -171,6 +184,43 @@ export default function Home() {
                 )}
               </div>
             </aside>
+          </section>
+
+          {/* A short narrated tour of the product */}
+          <section aria-labelledby="tour-heading" className="border-t border-line bg-bone">
+            <div className="mx-auto max-w-5xl px-5 py-20 sm:px-8 lg:py-24">
+              <p className="kicker">The tour</p>
+              <h2
+                id="tour-heading"
+                className="mt-3 font-serif text-4xl font-normal tracking-[-0.025em] text-ink sm:text-5xl"
+              >
+                See BlogNest in 90 seconds
+              </h2>
+              <div className="mt-10 overflow-hidden rounded-xl border border-line-strong bg-surface shadow-float">
+                <video
+                  src={tourVideo}
+                  poster={tourPoster}
+                  controls
+                  preload="none"
+                  playsInline
+                  width={1280}
+                  height={720}
+                  aria-label="A 90-second narrated tour of BlogNest, with captions"
+                  className="block aspect-video h-auto w-full"
+                />
+              </div>
+              <details className="group mt-5">
+                <summary className="focus-ring inline-flex cursor-pointer list-none items-center gap-2 text-sm text-muted hover:text-ink [&::-webkit-details-marker]:hidden">
+                  <Plus size={14} aria-hidden="true" className="transition-transform duration-300 group-open:rotate-45" />
+                  Read the transcript
+                </summary>
+                <div className="mt-4 max-w-3xl space-y-3 text-[15px] leading-relaxed text-ink-soft">
+                  {TOUR_TRANSCRIPT.map((line) => (
+                    <p key={line}>{line}</p>
+                  ))}
+                </div>
+              </details>
+            </div>
           </section>
 
           {/* Contents: browse by topic */}
