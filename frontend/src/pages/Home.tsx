@@ -51,14 +51,15 @@ const READER_POINTS = [
 ];
 
 const TOUR_TRANSCRIPT = [
-  "Writing blog posts from scratch is hard, and reading long articles takes way too much of your day.",
-  "BlogNest is a quiet publishing platform designed to bring writers and readers together without any of the usual clutter.",
-  "You can easily browse stories across six different topics like technology, music, sports, space, entertainment, and hobbies.",
-  "Signing in lets you open a clean editor that supports headings, quotes, lists, links, images, and code blocks for formatting.",
-  "When you are stuck staring at a blank page, you can instantly generate a complete first draft directly from your title using AI.",
-  "Readers who visit your published work do not even need an account, and they can open a short AI summary on long stories in just one click.",
-  "You can easily check in on your writing or catch up on reading from any device, whether you are at your desk or on the go.",
-  "Join the platform today and share your next story with writers and readers who value a streamlined experience.",
+  "Staring at a blank page when you actually have something to share is completely exhausting.",
+  "That is why BlogNest gives independent writers and curious readers a quiet space built specifically for publishing and discovery.",
+  "Sign in with Email or Google, type your article title, and let AI generate an optional first draft right away.",
+  "Then polish your text using rich formatting tools like code snippets, quotes, and media to make your post look great.",
+  "Whether you write on your laptop or browse on the go, your personal profile keeps track of all your published articles, drafts, and likes.",
+  "Readers can easily explore topics that interest them, spanning everything from technology and music to space and hobbies.",
+  "And whenever readers land on a long article, they can generate an instant one-click AI summary to get the main idea.",
+  "Because no account is required to read, anyone can drop in, digest your thoughts, and appreciate your published work.",
+  "Give your writing a clean home and start writing on BlogNest today.",
 ];
 
 const FAQS = [
